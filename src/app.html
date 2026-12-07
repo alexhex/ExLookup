@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ExLookup</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%230f6cbd'/%3E%3Cpath d='M6 7h12M6 12h7M6 17h5' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='17' cy='16' r='2.6' stroke='white' stroke-width='1.8' fill='none'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #f4f6f9; --panel: #ffffff; --text: #1f2937; --muted: #6b7280; --line: #e3e7ee;
+  --primary: #0f6cbd; --primary-soft: #e8f1fb; --hover: #f1f4f8;
+  --missing: #fde8e8; --multi1: #e0f4f7; --multi2: #c8e9ef; --new: #0f6cbd;
+  --chip-ok: #e7f6ec; --chip-ok-t: #17643a; --chip-bad: #fde8e8; --chip-bad-t: #a3212b;
+  --chip-multi-t: #0b5c66; --radius: 10px;
+}
+body.dark {
+  --bg: #15171a; --panel: #1e2125; --text: #e6e8eb; --muted: #9aa1ab; --line: #2f343a;
+  --primary: #4aa3ff; --primary-soft: #1d2f44; --hover: #262a30;
+  --missing: #4a2a2e; --multi1: #1f3d44; --multi2: #2a5059; --new: #6cb6ff;
+  --chip-ok: #1f3a2a; --chip-ok-t: #8fd6a8; --chip-bad: #4a2a2e; --chip-bad-t: #f2a7ae;
+  --chip-multi-t: #9fdde6;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: 14px/1.4 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; }
+button, input, select, textarea { font: inherit; color: inherit; }
+header { display: flex; align-items: center; gap: 10px; padding: 10px 18px; background: var(--panel); border-bottom: 1px solid var(--line); }
+header .logo { width: 26px; height: 26px; }
+header h1 { font-size: 19px; margin: 0; font-weight: 600; }
+header .sub { color: var(--muted); font-size: 13px; }
+header .sp { flex: 1; }
+.ver { color: var(--muted); font-size: 12px; }
+main { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; min-height: 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.bar { display: flex; align-items: flex-end; gap: 10px; padding: 10px 12px; flex-wrap: wrap; }
+.field { display: flex; flex-direction: column; gap: 3px; }
+.field > span { font-size: 11.5px; color: var(--muted); padding-left: 2px; }
+.field select, .field input { height: 34px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); padding: 0 9px; min-width: 0; }
+.field select:focus, .field input:focus, textarea:focus, .search:focus { outline: 2px solid var(--primary-soft); border-color: var(--primary); }
+.filebox { flex: 1; min-width: 260px; }
+.filename { height: 34px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 7px; padding: 0 10px; background: var(--bg); overflow: hidden; white-space: nowrap; }
+.filename .nm { overflow: hidden; text-overflow: ellipsis; }
+.filename .meta { color: var(--muted); font-size: 12.5px; }
+.btn { height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 0 13px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; white-space: nowrap; }
+.btn:hover { background: var(--hover); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.outline { border-color: var(--primary); color: var(--primary); }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
+.btn.ghost:hover { background: var(--hover); color: var(--text); }
+.btn.icon { padding: 0 8px; }
+.btn svg { width: 17px; height: 17px; flex: none; }
+.btn:disabled { opacity: .45; cursor: default; }
+.panes { flex: 1; display: flex; gap: 12px; min-height: 0; }
+.pane { display: flex; flex-direction: column; gap: 8px; padding: 11px; min-height: 0; }
+.pane h2 { margin: 0; font-size: 11.5px; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.pane h2 .sp { flex: 1; }
+#keysPane { width: 210px; }
+#colsPane { width: 270px; }
+#resultPane { flex: 1; min-width: 0; }
+textarea#keys { flex: 1; resize: none; border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; font: 13px/1.5 Consolas, "Cascadia Mono", Menlo, monospace; background: var(--panel); }
+.search { height: 32px; border: 1px solid var(--line); border-radius: 7px; padding: 0 10px; background: var(--panel); width: 100%; }
+.keyinfo { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.keyinfo b { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+#cols { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; }
+#cols li { display: flex; align-items: center; gap: 4px; padding: 3px 4px; border-radius: 6px; cursor: grab; user-select: none; }
+#cols li:hover { background: var(--hover); }
+#cols li.dragging { opacity: .4; }
+#cols li.over-top { box-shadow: inset 0 2px 0 var(--primary); }
+#cols li.over-bottom { box-shadow: inset 0 -2px 0 var(--primary); }
+#cols li .grip { color: var(--muted); opacity: .6; width: 14px; flex: none; }
+#cols li label { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; cursor: pointer; }
+#cols li label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#cols input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--primary); flex: none; margin: 0; }
+.badge { font-size: 11px; padding: 0 6px; border-radius: 9px; background: var(--primary-soft); color: var(--new); flex: none; }
+.row { display: flex; align-items: center; gap: 8px; }
+.row .sp { flex: 1; }
+.switch { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; color: var(--text); font-size: 13px; }
+.switch input { appearance: none; width: 30px; height: 17px; border-radius: 9px; background: var(--line); position: relative; cursor: pointer; margin: 0; transition: .15s; }
+.switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; transition: .15s; }
+.switch input:checked { background: var(--primary); }
+.switch input:checked::after { left: 15px; }
+#grid { flex: 1; min-height: 0; }
+.empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--muted); border: 2px dashed var(--line); border-radius: 9px; text-align: center; padding: 20px; }
+.empty svg { width: 44px; height: 44px; opacity: .6; }
+footer { display: flex; align-items: center; gap: 8px; padding: 0 16px 14px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12.5px; border: 1px solid var(--line); background: var(--panel); white-space: nowrap; }
+.chip.ok { background: var(--chip-ok); color: var(--chip-ok-t); border-color: transparent; }
+.chip.bad { background: var(--chip-bad); color: var(--chip-bad-t); border-color: transparent; cursor: help; }
+.chip.multi { background: var(--multi1); color: var(--chip-multi-t); border-color: transparent; }
+.muted { color: var(--muted); font-size: 12.5px; }
+footer .sp { flex: 1; }
+.split { position: relative; display: inline-flex; }
+.split .btn:first-child { border-radius: 7px 0 0 7px; }
+.split .btn:last-child { border-radius: 0 7px 7px 0; border-left: 1px solid rgba(255,255,255,.35); padding: 0 7px; }
+.menu { position: absolute; bottom: 40px; right: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.15); padding: 4px; min-width: 210px; display: none; z-index: 10; }
+.menu.open { display: block; }
+.menu button { display: block; width: 100%; text-align: left; padding: 7px 10px; border: 0; background: none; border-radius: 6px; cursor: pointer; }
+.menu button:hover { background: var(--hover); }
+.recent { position: relative; }
+.recent .menu { bottom: auto; top: 38px; left: 0; right: auto; min-width: 320px; }
+.toast { position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%) translateY(20px); background: #1f2937; color: #fff; padding: 8px 16px; border-radius: 8px; opacity: 0; transition: .2s; pointer-events: none; font-size: 13px; z-index: 20; max-width: 80vw; }
+.toast.show { opacity: .95; transform: translateX(-50%); }
+.drop-overlay { position: fixed; inset: 0; background: rgba(15,108,189,.12); border: 3px dashed var(--primary); display: none; align-items: center; justify-content: center; font-size: 20px; color: var(--primary); z-index: 30; pointer-events: none; }
+body.dragover .drop-overlay { display: flex; }
+.ag-row.row-missing { background-color: var(--missing) !important; }
+.ag-row.row-multi1 { background-color: var(--multi1) !important; }
+.ag-row.row-multi2 { background-color: var(--multi2) !important; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-folder" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"/></symbol>
+  <symbol id="i-newest" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4M12 8v4l3 2"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="12" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M11.5 12H21m-3 0v3m-3-3v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-order" viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10M4 5h2v3M4 11h2.5L4 14h2.5M4 17.5h2.5v3H4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8v4l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 9h18M3 14.5h18M9 9v11" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+</svg>
+
+<header>
+  <svg class="logo" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#0f6cbd"/><path d="M6 7h12M6 12h7M6 17h5" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="17" cy="16" r="2.6" stroke="#fff" stroke-width="1.8" fill="none"/></svg>
+  <h1>ExLookup</h1>
+  <span class="sub">batch lookup for Excel &amp; CSV · your data stays on this computer</span>
+  <span class="sp"></span>
+  <span class="ver">v__VERSION__</span>
+  <button class="btn ghost icon" id="themeBtn" title="Dark / light"><svg><use href="#i-moon"/></svg></button>
+</header>
+
+<main>
+  <section class="card bar">
+    <div class="field filebox">
+      <span>Source file</span>
+      <div class="filename" id="fileName"><span class="nm muted">No file — open one or drop it on the window</span></div>
+    </div>
+    <button class="btn outline" id="openBtn"><svg><use href="#i-folder"/></svg>Open…</button>
+    <div class="recent">
+      <button class="btn outline icon" id="recentBtn" title="Recent files"><svg><use href="#i-clock"/></svg></button>
+      <div class="menu" id="recentMenu"></div>
+    </div>
+    <button class="btn outline" id="newestBtn" title="Open the newest snapshot of this file (same name apart from the 29-Nov-2026 date) in its folder"><svg><use href="#i-newest"/></svg>Newest</button>
+    <label class="field"><span>Sheet</span><select id="sheet" style="width:150px"></select></label>
+    <label class="field"><span>Header row</span><input id="hdr" type="number" min="1" max="30" value="1" style="width:84px"></label>
+    <label class="field"><span>Key column</span><select id="keycol" style="width:210px"></select></label>
+    <input type="file" id="fileInput" accept=".xlsx,.xlsm,.csv,.txt" class="hidden">
+  </section>
+
+  <div class="panes">
+    <section class="card pane" id="keysPane">
+      <h2>Keys <span class="sp"></span><span title="* = any characters, ? = one character&#10;e.g. SI-01578* or *-DHET" style="cursor:help;text-transform:none;letter-spacing:0;font-weight:400">* ? ⓘ</span></h2>
+      <textarea id="keys" spellcheck="false" placeholder="Paste keys&#10;one per line, or&#10;separated by commas,&#10;spaces or tabs&#10;&#10;Wildcards:&#10;SI-01578*&#10;*-DHET&#10;SI-0157?"></textarea>
+      <button class="btn ghost" id="clearKeys">Clear</button>
+    </section>
+
+    <section class="card pane" id="colsPane">
+      <h2>Columns</h2>
+      <input class="search" id="colSearch" placeholder="Search columns…" type="search">
+      <div class="keyinfo" id="keyInfo"></div>
+      <ul id="cols" title="Tick columns to show · drag to reorder"></ul>
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="onlyTicked">Only ticked</label>
+        <span class="sp"></span>
+        <button class="btn ghost" id="untick" style="height:28px">Untick all</button>
+      </div>
+    </section>
+
+    <section class="card pane" id="resultPane">
+      <h2>Result <span class="sp"></span>
+        <button class="btn ghost" id="inputOrder" style="height:26px;text-transform:none;letter-spacing:0;font-weight:400" title="Undo sorting: back to the order of the keys"><svg><use href="#i-order"/></svg>Input order</button>
+      </h2>
+      <div class="empty" id="empty"><svg><use href="#i-table"/></svg><div>Open an Excel or CSV file, then paste keys on the left.</div></div>
+      <div id="grid" class="hidden"></div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <span id="chips"></span>
+  <span class="sp"></span>
+  <div class="split">
+    <button class="btn primary" id="copyBtn" title="Cells for Excel, a table for Outlook / Teams (respects sorting and filters)"><svg><use href="#i-copy"/></svg>Copy</button>
+    <button class="btn primary" id="copyMore"><svg><use href="#i-down"/></svg></button>
+    <div class="menu" id="copyMenu">
+      <button data-act="md">Copy as Markdown</button>
+      <button data-act="missing">Copy not-found keys</button>
+    </div>
+  </div>
+  <button class="btn outline" id="exportBtn"><svg><use href="#i-export"/></svg>Export xlsx</button>
+</footer>
+
+<div class="toast" id="toast"></div>
+<div class="drop-overlay">Drop the Excel / CSV file</div>
+
+<script>/*__AGGRID__*/</script>
+<script>/*__READXLSX__*/</script>
+<script>/*__WRITEXLSX__*/</script>
+<script>/*__APP__*/</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "exlookup",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Batch lookup for Excel & CSV, in one offline HTML file",
+  "scripts": {
+    "build": "python3 build.py",
+    "test": "node --test tests/core.test.js"
+  },
+  "dependencies": {
+    "ag-grid-community": "36.3.0",
+    "read-excel-file": "9.3.24",
+    "write-excel-file": "4.1.4"
+  }
+}

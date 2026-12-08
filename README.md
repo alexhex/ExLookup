@@ -59,4 +59,4 @@ All MIT-licensed, bundled into the HTML file:
 |---|---|---|
 | [AG Grid Community](https://www.ag-grid.com/) | 36.3.0 | result table (sorting, filtering, column moving) — Community edition only, no Enterprise features |
 | [read-excel-file](https://gitlab.com/catamphetamine/read-excel-file) | 9.3.24 | reading `.xlsx` |
-| [write-excel-file](https://gitlab.com/catamphetamine/write-excel-file) | 4.1.4 | writing the exported `.xlsx` |
+| [write-excel-file](https://gitlab.com/catamphetamine/write-excel-file) | 4.1.8 | writing the exported `.xlsx` |

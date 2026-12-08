@@ -275,7 +275,7 @@
       data.push(r.v.map(v0 => {
         const v = excelValue(v0);
         const c = {};
-        if (v === "") c.value = null;
+        if (v === "" || v === null || v === undefined || (typeof v === "number" && !isFinite(v))) c.value = null;
         else if (isDate(v)) { c.value = v; c.type = Date; c.format = "yyyy-mm-dd"; }
         else if (typeof v === "number") { c.value = v; c.type = Number; }
         else if (typeof v === "boolean") { c.value = v; c.type = Boolean; }

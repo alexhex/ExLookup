@@ -91,6 +91,13 @@ with sync_playwright() as p:
     dl.value.save_as(out)
     ws = load_workbook(out).active
     check(ws["A1"].value == "material_number" and ws.max_row == 4, "xlsx export")
+    # Excel (unlike openpyxl) rejects a sheet whose elements are out of schema order
+    import re, zipfile
+    sheet = zipfile.ZipFile(out).read("xl/worksheets/sheet1.xml").decode()
+    ORDER = ["sheetPr", "dimension", "sheetViews", "sheetFormatPr", "cols", "sheetData", "autoFilter", "mergeCells"]
+    seen = [t for t in re.findall(r"<(\w+)[ >/]", sheet) if t in ORDER]
+    check(seen == sorted(seen, key=ORDER.index), f"xlsx sheet elements in Excel's order {seen}")
+    check(not re.search(r"<v>(NaN|-?Infinity|undefined|null)</v>", sheet), "no NaN/Infinity values in xlsx")
 
     pg.reload()
     pg.set_input_files("#fileInput", f2)   # next snapshot: same layout, new column marked

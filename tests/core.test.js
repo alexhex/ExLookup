@@ -64,3 +64,8 @@ test("output keeps codes as text for Excel", () => {
   assert.equal(C.excelValue("0451"), "0451");
   assert.equal(C.excelValue("1234567890123456"), "1234567890123456");
 });
+
+test("xlsx cells: empty, NaN, Infinity become blank cells", () => {
+  const { data } = C.toXlsxData(["a", "b", "c", "d", "e"], [{ v: ["", NaN, Infinity, null, undefined], g: "" }]);
+  assert.deepEqual(data[1].map(c => c.value), [null, null, null, null, null]);
+});

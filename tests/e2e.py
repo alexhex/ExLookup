@@ -24,9 +24,9 @@ def sample(name, extra=False):
     ws.append(["ZMAT export"])
     ws.append([])
     ws.append(["material_number", "Desc", "Plant", "Price"] + (["MRP"] if extra else []))
-    for r in [[104869055, "Housing", "FR01", 1.5], [104869055, "Housing", "US02", 2],
-              ["SI-01578", "Housing 3.3in", "FR01", 3], ["SI-01578-E", "OBSOLETE", "FR01", 4],
-              ["000123", "Padded", "FR01", ""]]:
+    for r in [[400100, "Item A", "P1", 1.5], [400100, "Item A", "P2", 2],
+              ["AB-1200", "Item B", "P1", 3], ["AB-1200-B", "OBSOLETE", "P1", 4],
+              ["000123", "Padded", "P1", ""]]:
         ws.append(r + (["M01"] if extra else []))
     wb.save(tmp / name)
     return str(tmp / name)
@@ -59,7 +59,7 @@ with sync_playwright() as p:
     check(pg.input_value("#hdr") == "3", "header row guessed past title rows")
     for n in ["Desc", "Price"]:
         pg.locator(f"#cols li[data-name='{n}'] input").check()
-    pg.fill("#keys", "104869055\nsi-01578\nNOPE")
+    pg.fill("#keys", "400100\nab-1200\nNOPE")
     pg.wait_for_timeout(600)
     v = vis()
     check(v["headers"] == ["material_number", "Desc", "Price"], "ticked columns shown, key first")
@@ -79,11 +79,11 @@ with sync_playwright() as p:
     check(order == ["Price", "Desc"], "dragging a result header reorders the column list")
     pg.click("#inputOrder")
 
-    pg.fill("#keys", "SI-01578*\n*123")
+    pg.fill("#keys", "AB-1200*\n*123")
     pg.wait_for_timeout(600)
     v = vis()
     check(v["headers"][:2] == ["material_number", "Matched by"], "wildcards add the Matched by column")
-    check([r["v"][0] for r in v["rows"]] == ["SI-01578", "SI-01578-E", "000123"], "wildcard matches")
+    check([r["v"][0] for r in v["rows"]] == ["AB-1200", "AB-1200-B", "000123"], "wildcard matches")
 
     with pg.expect_download() as dl:
         pg.click("#exportBtn")
@@ -100,12 +100,12 @@ with sync_playwright() as p:
     check(not re.search(r"<v>(NaN|-?Infinity|undefined|null)</v>", sheet), "no NaN/Infinity values in xlsx")
 
     # columns from other tables: MM60-like by material, then a price table chained on its column
-    pg.fill("#keys", "104869055\nsi-01578\nNOPE")
+    pg.fill("#keys", "400100\nab-1200\nNOPE")
     pg.wait_for_timeout(400)
     ref1 = tmp / "REF_PROC_01-Dec-2026.xlsx"
     wb = Workbook(); ws = wb.active
     ws.append(["Material", "Procurement type", "Group"])
-    for r in [["104869055", "E", "G1"], ["SI-01578", "F", "G2"], ["SI-01578", "F", "G3"]]:
+    for r in [["400100", "E", "G1"], ["AB-1200", "F", "G2"], ["AB-1200", "F", "G3"]]:
         ws.append(r)
     wb.save(ref1)
     ref2 = tmp / "REF_GROUP_01-Dec-2026.csv"
@@ -129,8 +129,8 @@ with sync_playwright() as p:
     v = vis()
     check(v["headers"][-3:] == ["Procurement type", "Group", "Owner"], "columns added from two tables")
     by_key = {str(r["v"][0]): r for r in v["rows"]}
-    check(by_key["104869055"]["v"][-3:] == ["E", "G1", "Anna"], "chained match through an added column")
-    check(by_key["SI-01578"]["cf"][-3:] == ["several", "several", None], "several matches marked for copy/export")
+    check(by_key["400100"]["v"][-3:] == ["E", "G1", "Anna"], "chained match through an added column")
+    check(by_key["AB-1200"]["cf"][-3:] == ["several", "several", None], "several matches marked for copy/export")
     check(by_key["NOPE"]["v"][-3:] == ["", "", ""], "not-found keys get no added values")
     chips = pg.inner_text("#chips")
     check("REF: 3/3 rows matched · 1 several" in chips and "REF_GROUP: 3/3 rows matched" in chips, "per-table match counts and distinct tags")

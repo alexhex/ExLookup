@@ -266,7 +266,7 @@ body.dragover .drop-overlay { display: flex; }
         <label><input type="radio" name="xMode" value="join"> join the values with “; ”</label></div>
     </div></div>
     <div class="step" id="xStep3"><span class="n">3</span><div class="body"><span class="t">Columns to add</span>
-      <input class="search hidden" id="xColSearch" placeholder="Search columns…" type="search">
+      <input class="search" id="xColSearch" placeholder="Search columns…" type="search">
       <div class="xcols" id="xCols"></div>
     </div></div>
     <div class="mfoot"><button class="btn" id="xCancel">Cancel</button><button class="btn primary" id="xOk" disabled>Add columns</button></div>
@@ -1629,7 +1629,6 @@ See ${Ba(e,t)}`;return Array.isArray(r)?[...r,a]:[r,a]}var G8={1:"Charting Aggre
       l.querySelector("span").textContent = h; l.title = h;
       box.appendChild(l);
     }
-    $("xColSearch").classList.toggle("hidden", t.headers.length <= 18);
     $("xColSearch").value = "";
     dialogCount();
   }

@@ -857,7 +857,6 @@
       l.querySelector("span").textContent = h; l.title = h;
       box.appendChild(l);
     }
-    $("xColSearch").classList.toggle("hidden", t.headers.length <= 18);
     $("xColSearch").value = "";
     dialogCount();
   }

@@ -212,15 +212,48 @@
       } else hits = index.get(normKey(key)) || [];
       if (!hits.length) {
         notFound.push(key);
-        out.push({ v: columns.map((c, j) => (j ? "" : key)), g: MISSING, m: key });
+        out.push({ v: columns.map((c, j) => (j ? "" : key)), g: MISSING, m: key, src: -1 });
         continue;
       }
       found++;
       let g = "";
       if (hits.length > 1) { g = multi % 2 ? "multi2" : "multi1"; multi++; }
-      for (const i of hits) { shown.add(i); out.push({ v: columns.map(c => table.rows[i][c]), g, m: key }); }
+      for (const i of hits) { shown.add(i); out.push({ v: columns.map(c => table.rows[i][c]), g, m: key, src: i }); }
     }
     return { columns, rows: out, hasPattern, stats: { asked: keys.length, found, notFound, multi } };
+  }
+
+  // ---------- columns from other tables ----------
+  /** For each value, the rows of `table` whose key column equals it (exact, case-insensitive).
+   *  An empty value matches nothing. */
+  function matchRows(values, table, keyCol) {
+    const index = new Map();
+    table.rows.forEach((r, i) => {
+      const k = normKey(r[keyCol]);
+      if (!k) return;
+      if (!index.has(k)) index.set(k, []);
+      index.get(k).push(i);
+    });
+    return values.map(v => { const k = normKey(v); return k ? index.get(k) || [] : []; });
+  }
+
+  /** Value of column c for matched rows: the first row's, or ("join") the distinct
+   *  non-empty values joined with "; ". */
+  function extraValue(table, hits, c, mode) {
+    if (!hits.length) return "";
+    if (mode !== "join" || hits.length === 1) return table.rows[hits[0]][c];
+    const seen = new Set(), out = [];
+    for (const i of hits) {
+      const t = show(table.rows[i][c]);
+      if (t && !seen.has(t)) { seen.add(t); out.push(t); }
+    }
+    return out.length === 1 ? table.rows[hits[0]][c] : out.join("; ");
+  }
+
+  /** Match status of one row against an extra table: "" (nothing to match), "none", "one", "multi". */
+  function matchFlag(value, hits) {
+    if (!normKey(value)) return "";
+    return !hits.length ? "none" : hits.length > 1 ? "multi" : "one";
   }
 
   // ---------- output ----------
@@ -241,17 +274,18 @@
     return [headers.map(cellText).join("\t")].concat(rows.map(r => r.v.map(cellText).join("\t"))).join("\r\n") + "\r\n";
   }
 
-  const FILL = { missing: "#fde8e8", multi1: "#e0f4f7", multi2: "#c8e9ef" };
+  const FILL = { missing: "#fde8e8", multi1: "#e0f4f7", multi2: "#c8e9ef", several: "#fff1c2" };
 
   function toHtml(headers, rows) {
     const td = s => `style="border:1px solid #bbb;padding:2px 6px;${s}"`;
     const out = ['<table style="border-collapse:collapse;font-family:Calibri,Arial;font-size:11pt">',
       "<tr>" + headers.map(h => `<th ${td("background:#dde4ee;text-align:left")}>${esc(h)}</th>`).join("") + "</tr>"];
     for (const r of rows) {
-      const bg = FILL[r.g] ? `background:${FILL[r.g]};` : "";
-      out.push("<tr>" + r.v.map(v0 => {
+      const rowBg = FILL[r.g] ? `background:${FILL[r.g]};` : "";
+      out.push("<tr>" + r.v.map((v0, j) => {
         const v = excelValue(v0);
-        let st = bg;
+        const cell = r.cf && FILL[r.cf[j]];
+        let st = cell ? `background:${cell};` : rowBg;
         if (typeof v === "string" && v) st += "mso-number-format:'\\@';";
         else if (isDate(v)) st += "mso-number-format:'yyyy-mm-dd';";
         return `<td ${td(st)}>${esc(show(v))}</td>`;
@@ -271,8 +305,8 @@
   function toXlsxData(headers, rows) {
     const data = [headers.map(h => ({ value: h, fontWeight: "bold", backgroundColor: "#DDE4EE" }))];
     for (const r of rows) {
-      const bg = FILL[r.g];
-      data.push(r.v.map(v0 => {
+      data.push(r.v.map((v0, j) => {
+        const bg = (r.cf && FILL[r.cf[j]]) || FILL[r.g];
         const v = excelValue(v0);
         const c = {};
         if (v === "" || v === null || v === undefined || (typeof v === "number" && !isFinite(v))) c.value = null;
@@ -309,7 +343,7 @@
   }
 
   const api = { MONTHS, HEADER_SCAN, fileDate, fileKey, show, normKey, parseKeys, readCsv, parseCsv, sniffDelimiter,
-    trimRows, guessHeaderRow, isPattern, patternRegex, makeHeaders, guessKeyColumn, makeTable, lookup, excelValue, toTsv, toHtml,
+    trimRows, guessHeaderRow, isPattern, patternRegex, matchRows, extraValue, matchFlag, makeHeaders, guessKeyColumn, makeTable, lookup, excelValue, toTsv, toHtml,
     toMarkdown, toXlsxData, compare, isDate };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.ExCore = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

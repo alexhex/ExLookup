@@ -48,6 +48,11 @@
   let result = null;
   let grid = null;
   let syncing = false;
+  // tables added for more columns: [{id, color, name, handle, sheets, sheet, raw, table, hdr,
+  //   from: {src: "main"|id, col}, to, mode, order, checked, known, pending, hits, flags}]
+  let extras = [];
+  let extrasFor = null;     // layout key the extras belong to
+  let nextId = 1;
 
   // ---------- UI helpers ----------
   function toast(msg, ms = 2600) {
@@ -100,6 +105,7 @@
     $("fileName").querySelector(".nm").textContent = f.name;
     $("fileName").querySelector(".meta").textContent = `· ${(f.size / 1024).toFixed(0)} KB · saved ${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
     $("fileName").title = f.name;
+    $("mainGroupName").textContent = `Main · ${f.name}`;
     document.title = `ExLookup — ${f.name}`;
   }
 
@@ -114,6 +120,7 @@
     if (!(hr >= 1 && hr <= Math.min(raw.length, C.HEADER_SCAN))) hr = C.guessHeaderRow(raw) + 1;
     $("hdr").value = hr;
     applyHeader(true);
+    if (extrasFor !== layoutKey()) restoreExtras();
   }
 
   async function pickFile() {
@@ -175,28 +182,41 @@
   };
 
   // ---------- Newest snapshot ----------
+  /** Newest snapshot of the file kind of `name` ({h, f}) in its remembered folder.
+   *  interactive: may ask for the folder (needs a click); otherwise only uses a folder
+   *  already allowed. Returns null when none is found. */
+  async function findNewest(name, interactive) {
+    if (!window.showDirectoryPicker) { if (interactive) toast("Newest needs Edge or Chrome", 4000); return null; }
+    const key = C.fileKey(name);
+    let dir = await idb.get(`dir:${key}`);
+    if (dir) {
+      const ok = interactive ? await withPermission(dir) : (await dir.queryPermission({ mode: "read" })) === "granted";
+      if (!ok) dir = null;
+    }
+    if (!dir) {
+      if (!interactive) return null;
+      toast("Choose the folder that holds the snapshots (asked once per file type)", 4000);
+      dir = await showDirectoryPicker({ id: "exlookup", mode: "read" });
+      await idb.set(`dir:${key}`, dir);
+    }
+    let best = null, bestRank = null;
+    for await (const h of dir.values()) {
+      if (h.kind !== "file" || h.name.startsWith("~$") || !/\.(xlsx|xlsm|csv)$/i.test(h.name) || C.fileKey(h.name) !== key) continue;
+      const f = await h.getFile();
+      const d = C.fileDate(h.name);
+      const md = new Date(f.lastModified);
+      const rank = [d || (md.getFullYear() * 10000 + (md.getMonth() + 1) * 100 + md.getDate()), f.lastModified];
+      if (!bestRank || rank[0] > bestRank[0] || (rank[0] === bestRank[0] && rank[1] > bestRank[1])) { best = { h, f }; bestRank = rank; }
+    }
+    if (!best && interactive) { await idb.set(`dir:${key}`, null); toast(`No snapshot of “${key}” in that folder — try Newest again to pick another`, 5000); }
+    return best;
+  }
+
   $("newestBtn").onclick = async () => {
     if (!file) return toast("Open a file first — Newest looks for later snapshots of it");
-    if (!window.showDirectoryPicker) return toast("Newest needs Edge or Chrome", 4000);
-    const key = C.fileKey(file.name);
-    let dir = await idb.get(`dir:${key}`);
     try {
-      if (dir && !(await withPermission(dir))) dir = null;
-      if (!dir) {
-        toast("Choose the folder that holds the snapshots (asked once per file type)", 4000);
-        dir = await showDirectoryPicker({ id: "exlookup", mode: "read" });
-        await idb.set(`dir:${key}`, dir);
-      }
-      let best = null, bestRank = null;
-      for await (const h of dir.values()) {
-        if (h.kind !== "file" || h.name.startsWith("~$") || !/\.(xlsx|xlsm|csv)$/i.test(h.name) || C.fileKey(h.name) !== key) continue;
-        const f = await h.getFile();
-        const d = C.fileDate(h.name);
-        const md = new Date(f.lastModified);
-        const rank = [d || (md.getFullYear() * 10000 + (md.getMonth() + 1) * 100 + md.getDate()), f.lastModified];
-        if (!bestRank || rank[0] > bestRank[0] || (rank[0] === bestRank[0] && rank[1] > bestRank[1])) { best = { h, f }; bestRank = rank; }
-      }
-      if (!best) { await idb.set(`dir:${key}`, null); return toast(`No snapshot of “${key}” in that folder — try Newest again to pick another`, 5000); }
+      const best = await findNewest(file.name, true);
+      if (!best) return;
       if (best.f.name === file.name && best.f.lastModified === file.lastModified) return toast(`Already the newest: ${best.f.name}`);
       await openFile(best.f, best.h);
       toast(`Opened the newest: ${best.f.name}`);
@@ -222,8 +242,19 @@
     }
   }
 
-  function colItems() { return [...$("cols").children]; }
-  function ticked() { return colItems().filter(li => li.querySelector("input").checked).map(li => li.dataset.name); }
+  function colItems(ul = $("cols")) { return [...ul.children]; }
+  function ticked(ul = $("cols")) { return colItems(ul).filter(li => li.querySelector("input").checked).map(li => li.dataset.name); }
+  const GRIP = `<svg class="grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.5" fill="currentColor"/><circle cx="15" cy="6" r="1.5" fill="currentColor"/><circle cx="9" cy="12" r="1.5" fill="currentColor"/><circle cx="15" cy="12" r="1.5" fill="currentColor"/><circle cx="9" cy="18" r="1.5" fill="currentColor"/><circle cx="15" cy="18" r="1.5" fill="currentColor"/></svg>`;
+  function makeLi(name, checked, isNew) {
+    const li = document.createElement("li");
+    li.dataset.name = name; li.draggable = true;
+    li.innerHTML = `${GRIP}<label><input type="checkbox"><span></span></label>`;
+    li.querySelector("span").textContent = name;
+    li.querySelector("span").title = name;
+    li.querySelector("input").checked = checked;
+    if (isNew) { const b = document.createElement("span"); b.className = "badge"; b.textContent = "new"; b.title = "New in this snapshot"; li.appendChild(b); }
+    return li;
+  }
 
   function fillColumns() {
     const heads = table.headers, key = heads[keyCol];
@@ -235,16 +266,7 @@
     const known = new Set(mem ? (m.known || others) : heads);
     const missing = (m.checked || []).filter(c => !heads.includes(c));
     const ul = $("cols"); ul.innerHTML = "";
-    for (const c of order) {
-      const li = document.createElement("li");
-      li.dataset.name = c; li.draggable = true;
-      li.innerHTML = `<svg class="grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.5" fill="currentColor"/><circle cx="15" cy="6" r="1.5" fill="currentColor"/><circle cx="9" cy="12" r="1.5" fill="currentColor"/><circle cx="15" cy="12" r="1.5" fill="currentColor"/><circle cx="9" cy="18" r="1.5" fill="currentColor"/><circle cx="15" cy="18" r="1.5" fill="currentColor"/></svg><label><input type="checkbox"><span></span></label>`;
-      li.querySelector("span").textContent = c;
-      li.querySelector("span").title = c;
-      li.querySelector("input").checked = tick.has(c);
-      if (!known.has(c)) { const b = document.createElement("span"); b.className = "badge"; b.textContent = "new"; b.title = "New in this snapshot"; li.appendChild(b); }
-      ul.appendChild(li);
-    }
+    for (const c of order) ul.appendChild(makeLi(c, tick.has(c), !known.has(c)));
     $("keyInfo").innerHTML = key ? `<svg width="15" height="15"><use href="#i-key"/></svg><b></b> · always first` : "";
     if (key) $("keyInfo").querySelector("b").textContent = key;
     filterColumns();
@@ -253,36 +275,48 @@
 
   function filterColumns() {
     const q = $("colSearch").value.trim().toLowerCase(), only = $("onlyTicked").checked;
-    for (const li of colItems()) {
+    for (const li of document.querySelectorAll("#groups .collist li")) {
       const hide = (q && !li.dataset.name.toLowerCase().includes(q)) || (only && !li.querySelector("input").checked);
       li.classList.toggle("hidden", !!hide);
     }
   }
   $("colSearch").oninput = filterColumns;
   $("onlyTicked").onchange = filterColumns;
-  $("cols").addEventListener("change", () => { saveLayout(); rebuild(); filterColumns(); });
-  $("untick").onclick = () => { colItems().forEach(li => (li.querySelector("input").checked = false)); saveLayout(true); rebuild(); filterColumns(); };
+  /** A tick or an order changed in one of the lists: remember it and rebuild. */
+  function listChanged(ul) {
+    if (ul.id === "cols") saveLayout();
+    else { const x = extras.find(e => String(e.id) === ul.dataset.ext); if (x) { readExtraList(x); saveExtras(); } }
+    rebuild(); filterColumns();
+  }
+  $("groups").addEventListener("change", e => { const ul = e.target.closest(".collist"); if (ul) listChanged(ul); });
+  $("untick").onclick = () => {
+    document.querySelectorAll("#groups .collist input").forEach(i => (i.checked = false));
+    saveLayout(true);
+    extras.forEach(readExtraList); saveExtras();
+    rebuild(); filterColumns();
+  };
 
-  // drag to reorder the list
+  // drag to reorder a list (within the same list)
   let dragLi = null;
-  $("cols").addEventListener("dragstart", e => { dragLi = e.target.closest("li"); if (!dragLi) return; dragLi.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragLi.dataset.name); });
-  $("cols").addEventListener("dragend", () => { if (dragLi) dragLi.classList.remove("dragging"); dragLi = null; colItems().forEach(li => li.classList.remove("over-top", "over-bottom")); });
-  $("cols").addEventListener("dragover", e => {
+  const clearOver = () => document.querySelectorAll("#groups .over-top, #groups .over-bottom").forEach(li => li.classList.remove("over-top", "over-bottom"));
+  $("groups").addEventListener("dragstart", e => { dragLi = e.target.closest(".collist li"); if (!dragLi) return; dragLi.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragLi.dataset.name); });
+  $("groups").addEventListener("dragend", () => { if (dragLi) dragLi.classList.remove("dragging"); dragLi = null; clearOver(); });
+  $("groups").addEventListener("dragover", e => {
     if (!dragLi) return; e.preventDefault(); e.stopPropagation();
-    const li = e.target.closest("li"); colItems().forEach(x => x.classList.remove("over-top", "over-bottom"));
-    if (!li || li === dragLi) return;
+    const li = e.target.closest(".collist li"); clearOver();
+    if (!li || li === dragLi || li.parentNode !== dragLi.parentNode) return;
     const r = li.getBoundingClientRect();
     li.classList.add(e.clientY < r.top + r.height / 2 ? "over-top" : "over-bottom");
   });
-  $("cols").addEventListener("drop", e => {
+  $("groups").addEventListener("drop", e => {
     if (!dragLi) return; e.preventDefault(); e.stopPropagation();
-    const li = e.target.closest("li");
-    if (li && li !== dragLi) {
+    const li = e.target.closest(".collist li");
+    if (li && li !== dragLi && li.parentNode === dragLi.parentNode) {
       const r = li.getBoundingClientRect();
       li.parentNode.insertBefore(dragLi, e.clientY < r.top + r.height / 2 ? li : li.nextSibling);
-      saveLayout(); rebuild();
+      listChanged(li.parentNode);
     }
-    colItems().forEach(x => x.classList.remove("over-top", "over-bottom"));
+    clearOver();
   });
 
   $("hdr").onchange = () => { if (raw.length) applyHeader(true); };
@@ -360,6 +394,7 @@
       cellStyle: { color: "var(--muted)" },
     });
     const rows = result.rows.map((r, i) => { const o = { __g: r.g, __i: i, __m: r.m }; r.v.forEach((v, j) => (o[`c${j}`] = v)); return o; });
+    addExtraColumns(defs, rows);
     syncing = true;
     grid.setGridOption("columnDefs", defs);
     grid.setGridOption("rowData", rows);
@@ -369,19 +404,33 @@
     syncing = false;
     requestAnimationFrame(() => grid.autoSizeAllColumns());
     updateChips();
+    renderExtraGroups();
   }
 
+  /** Dragging result headers reorders the ticked items of each list. */
   function headerMoved() {
-    const shown = grid.getAllDisplayedColumns().map(c => c.getColId()).slice(1).filter(id => id !== "__matched");
-    const tick = new Set(ticked());
-    const slots = colItems().map((li, i) => (tick.has(li.dataset.name) ? i : -1)).filter(i => i >= 0);
-    const items = colItems();
-    const byName = Object.fromEntries(items.map(li => [li.dataset.name, li]));
-    const newOrder = items.slice();
-    slots.forEach((slot, k) => { newOrder[slot] = byName[shown[k]] || newOrder[slot]; });
-    const ul = $("cols");
-    newOrder.forEach(li => ul.appendChild(li));
+    const ids = grid.getAllDisplayedColumns().map(c => c.getColId());
+    const reorder = (ul, names) => {
+      const tick = new Set(ticked(ul));
+      const items = colItems(ul);
+      const slots = items.map((li, i) => (tick.has(li.dataset.name) ? i : -1)).filter(i => i >= 0);
+      const byName = Object.fromEntries(items.map(li => [li.dataset.name, li]));
+      const shown = names.filter(n => tick.has(n));
+      const out = items.slice();
+      slots.forEach((slot, k) => { out[slot] = byName[shown[k]] || out[slot]; });
+      out.forEach(li => ul.appendChild(li));
+    };
+    reorder($("cols"), ids.slice(1).filter(id => id !== "__matched" && !id.startsWith("x:")));
     saveLayout();
+    for (const x of extras) {
+      const ul = document.querySelector(`.collist[data-ext="${x.id}"]`);
+      if (!ul) continue;
+      const pre = `x:${x.id}:`;
+      reorder(ul, ids.filter(id => id.startsWith(pre)).map(id => id.slice(pre.length)));
+      readExtraList(x);
+    }
+    saveExtras();
+    rebuild();
   }
 
   $("inputOrder").onclick = () => { if (grid) grid.applyColumnState({ defaultState: { sort: null } }); };
@@ -395,9 +444,17 @@
     const parts = [`<span class="chip">${s.asked} keys</span>`, `<span class="chip ok">✓ ${s.found} found</span>`];
     if (s.notFound.length) parts.push(`<span class="chip bad" id="nfChip">✕ ${s.notFound.length} not found</span>`);
     if (s.multi) parts.push(`<span class="chip multi">${s.multi} with several rows</span>`);
+    for (const x of extras) {
+      const style = `style="--sc:var(--s${x.color})"`;
+      if (x.pending) { parts.push(`<span class="chip srcchip pend" data-ext="${x.id}" ${style} title="Click to load it again">■ ${esc(x.tag)}: not loaded — reconnect</span>`); continue; }
+      if (!x.stats) continue;
+      const st = x.stats;
+      parts.push(`<span class="chip srcchip" ${style} title="${esc(x.name)}">■ ${esc(x.tag)}: ${st.matched}/${st.asked} rows matched${st.multi ? ` · ${st.multi} ${x.mode === "join" ? "joined" : "several"}` : ""}${st.badFrom ? " · match column missing" : ""}</span>`);
+    }
     parts.push(`<span class="muted">${fmtNum(shownRows)}${shownRows !== result.rows.length ? ` of ${fmtNum(result.rows.length)}` : ""} rows</span>`);
     el.innerHTML = parts.join(" ");
     if ($("nfChip")) $("nfChip").title = s.notFound.join("\n");
+    el.querySelectorAll(".srcchip.pend").forEach(c => (c.onclick = () => reconnectExtra(extras.find(x => String(x.id) === c.dataset.ext))));
   }
 
   // ---------- output ----------
@@ -407,8 +464,12 @@
     const cols = grid.getAllDisplayedColumns();
     const headers = cols.map(c => c.getColDef().headerName);
     const fields = cols.map(c => c.getColDef().field);
+    const flagOf = cols.map(c => c.getColDef().__flag);   // extra column: field of its row flag
     const rows = [];
-    grid.forEachNodeAfterFilterAndSort(n => rows.push({ v: fields.map(f => n.data[f]), g: n.data.__g }));
+    grid.forEachNodeAfterFilterAndSort(n => rows.push({
+      v: fields.map(f => n.data[f]), g: n.data.__g,
+      cf: flagOf.map(fl => (fl && n.data[fl] === "multi" ? "several" : null)),
+    }));
     return { headers, rows };
   }
 
@@ -456,5 +517,433 @@
   });
 
   updateChips();
-  window.ExApp = { openFile, get grid() { return grid; }, get result() { return result; }, visible, state: () => state };
+  // ======================================================================
+  // ---------- columns from other tables ----------
+  const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  /** Short label of an added table for headers and chips: the first part of its name
+   *  without the date, longer when another added table already uses it. */
+  function shortTag(name, self) {
+    const parts = C.fileKey(name).split("_").filter(Boolean);
+    const taken = new Set(extras.filter(e => e !== self && e.tag).map(e => e.tag));
+    for (let n = 1; n <= Math.max(1, parts.length); n++) {
+      const t = (parts.slice(0, n).join("_") || "table").toUpperCase().slice(0, 16);
+      if (!taken.has(t)) return t;
+    }
+    return `${(parts[0] || "table").toUpperCase().slice(0, 12)}_${self ? self.id : extras.length + 1}`;
+  }
+  const extraKey = () => (file ? layoutKey() : null);
+
+  /** Value of a result row's column for matching: a main column (any, shown or not) or a column of an earlier table. */
+  function sourceValue(from, i) {
+    const r = result.rows[i];
+    if (r.src < 0) return "";
+    if (from.src === "main") {
+      const c = table.headers.indexOf(from.col);
+      return c < 0 ? "" : table.rows[r.src][c];
+    }
+    const x = extras.find(e => e.id === from.src);
+    if (!x || !x.hits || !x.table) return "";
+    const c = x.table.headers.indexOf(from.col);
+    return c < 0 ? "" : C.extraValue(x.table, x.hits[i], c, "first");
+  }
+  function fromLabel(from) {
+    if (from.src === "main") return from.col;
+    const x = extras.find(e => e.id === from.src);
+    return `${from.col} · ${x ? x.tag : "?"}`;
+  }
+  function fromValid(from) {
+    if (from.src === "main") return table.headers.includes(from.col);
+    const x = extras.find(e => e.id === from.src);
+    return !!(x && x.table && x.table.headers.includes(from.col));
+  }
+
+  /** Match every extra (in order, so later ones can use earlier ones) and add their columns. */
+  function addExtraColumns(defs, rows) {
+    const used = new Set(defs.map(d => d.headerName));
+    for (const x of extras) {
+      x.hits = null; x.stats = null;
+      if (x.pending || !x.table) continue;
+      const to = x.table.headers.indexOf(x.to);
+      const okFrom = fromValid(x.from);
+      const values = result.rows.map((r, i) => (okFrom && to >= 0 ? sourceValue(x.from, i) : ""));
+      x.hits = to >= 0 ? C.matchRows(values, x.table, to) : values.map(() => []);
+      const flagField = `__xf${x.id}`;
+      const st = { asked: 0, matched: 0, multi: 0, badFrom: !okFrom || to < 0 };
+      rows.forEach((o, i) => {
+        const fl = C.matchFlag(values[i], x.hits[i]);
+        o[flagField] = fl;
+        if (fl) st.asked++;
+        if (fl === "one" || fl === "multi") st.matched++;
+        if (fl === "multi") st.multi++;
+      });
+      x.stats = st;
+      const cols = x.checked.filter(n => x.table.headers.includes(n));
+      cols.forEach((name, j) => {
+        const c = x.table.headers.indexOf(name);
+        const field = `x${x.id}_${j}`;
+        rows.forEach((o, i) => (o[field] = C.extraValue(x.table, x.hits[i], c, x.mode)));
+        let header = name;
+        if (used.has(header)) header = `${name} (${x.tag})`;
+        used.add(header);
+        defs.push({
+          colId: `x:${x.id}:${name}`, field, headerName: header, __flag: flagField,
+          headerTooltip: `${name} — from ${x.name}`,
+          headerClass: "src-h",
+          headerStyle: { "--sc": `var(--s${x.color})` },
+          headerComponentParams: { template: headerTemplate(x.tag) },
+          valueFormatter: p => C.show(p.value),
+          cellClassRules: {
+            "cell-nomatch": p => j === 0 && p.data && p.data[flagField] === "none",
+            "cell-several": p => p.data && p.data[flagField] === "multi",
+          },
+          tooltipValueGetter: p => (p.data && p.data[flagField] === "multi" ? (x.mode === "join" ? "Several rows: values joined" : "Several rows in this table: the first one is used") : null),
+        });
+      });
+    }
+  }
+
+  function headerTemplate(tag) {
+    return `<div class="ag-cell-label-container" role="presentation">
+      <span data-ref="eMenu" class="ag-header-icon ag-header-cell-menu-button" aria-hidden="true"></span>
+      <span data-ref="eFilterButton" class="ag-header-icon ag-header-cell-filter-button" aria-hidden="true"></span>
+      <div data-ref="eLabel" class="ag-header-cell-label" role="presentation">
+        <span data-ref="eText" class="ag-header-cell-text"></span><span class="src-tag">${esc(tag)}</span>
+        <span data-ref="eFilter" class="ag-header-icon ag-header-label-icon ag-filter-icon" aria-hidden="true"></span>
+        <ag-sort-indicator data-ref="eSortIndicator"></ag-sort-indicator>
+      </div></div>`;
+  }
+
+  function readExtraList(x) {
+    const ul = document.querySelector(`.collist[data-ext="${x.id}"]`);
+    if (!ul || x.pending) return;
+    const here = new Set(colItems(ul).map(li => li.dataset.name));
+    x.order = colItems(ul).map(li => li.dataset.name).concat(x.order.filter(n => !here.has(n)));
+    x.checked = ticked(ul).concat(x.checked.filter(n => !here.has(n) && n !== x.to));
+  }
+
+  function renderExtraGroups() {
+    const box = $("extraGroups");
+    const open = box.querySelector(".menu.open");
+    const openId = open && open.dataset.ext;
+    box.innerHTML = "";
+    for (const x of extras) {
+      const g = document.createElement("div");
+      g.className = "src" + (x.pending ? " pending" : "");
+      g.style.setProperty("--sc", `var(--s${x.color})`);
+      g.innerHTML = `<div class="src-head"><span class="dot" style="background:var(--sc)"></span><b></b><span class="sp"></span>
+        <button class="more" title="Change table, Newest, matching, remove">⋯</button>
+        <div class="menu" data-ext="${x.id}">
+          <button data-act="edit">Change table or matching…</button>
+          <button data-act="newest">Newest snapshot</button>
+          <button data-act="remove">Remove these columns</button>
+        </div></div>
+        <div class="src-sub"></div><ul class="collist" data-ext="${x.id}"></ul>`;
+      g.querySelector("b").textContent = x.name;
+      g.querySelector("b").title = x.name;
+      const sub = g.querySelector(".src-sub");
+      const bad = !x.pending && (!fromValid(x.from) || (x.table && !x.table.headers.includes(x.to)));
+      sub.innerHTML = `match <code></code> = <code></code>${x.mode === "join" ? " · values joined" : ""}${bad ? ' <span class="warn">· column missing</span>' : ""}`;
+      sub.querySelectorAll("code")[0].textContent = fromLabel(x.from);
+      sub.querySelectorAll("code")[1].textContent = x.to;
+      const ul = g.querySelector("ul");
+      if (x.pending) {
+        x.checked.forEach(n => ul.appendChild(makeLi(n, true, false)));
+        ul.querySelectorAll("input").forEach(i => (i.disabled = true));
+        const b = document.createElement("button");
+        b.className = "btn outline reconnect"; b.textContent = "Load it again";
+        b.title = "The browser needs a click to read the file again";
+        b.onclick = () => reconnectExtra(x);
+        g.appendChild(b);
+      } else {
+        const known = new Set(x.known || x.table.headers);
+        const tick = new Set(x.checked);
+        const names = x.order.filter(n => x.table.headers.includes(n) && n !== x.to);
+        for (const n of x.table.headers) if (n !== x.to && !names.includes(n)) names.push(n);
+        names.forEach(n => ul.appendChild(makeLi(n, tick.has(n), !known.has(n))));
+      }
+      const menu = g.querySelector(".menu");
+      if (String(openId) === String(x.id)) menu.classList.add("open");
+      g.querySelector(".more").onclick = e => { e.stopPropagation(); document.querySelectorAll("#extraGroups .menu.open").forEach(m => m !== menu && m.classList.remove("open")); menu.classList.toggle("open"); };
+      menu.onclick = e => {
+        e.stopPropagation();
+        const act = e.target.dataset.act; menu.classList.remove("open");
+        if (act === "edit") openDialog(x);
+        if (act === "newest") extraNewest(x);
+        if (act === "remove") removeExtra(x);
+      };
+      box.appendChild(g);
+    }
+    $("addSrc").disabled = !(file && table.headers.length);
+    filterColumns();
+  }
+  addEventListener("click", () => document.querySelectorAll("#extraGroups .menu.open").forEach(m => m.classList.remove("open")));
+
+  function removeExtra(x) {
+    // later tables matching on this one's columns lose their match column
+    extras = extras.filter(e => e !== x);
+    saveExtras(); rebuild();
+    toast(`Removed the columns from ${x.name}`);
+  }
+
+  async function loadExtraFile(x, f, handle) {
+    const sheetsX = await readFile(f, handle);
+    x.name = f.name; x.handle = handle || null; x.sheets = sheetsX; x.lastModified = f.lastModified;
+    if (!sheetsX.some(sh => sh.sheet === x.sheet)) x.sheet = sheetsX[0].sheet;
+    x.raw = C.trimRows(sheetsX.find(sh => sh.sheet === x.sheet).data);
+    if (!(x.hdr >= 1 && x.hdr <= Math.min(x.raw.length, C.HEADER_SCAN))) x.hdr = C.guessHeaderRow(x.raw) + 1;
+    x.table = C.makeTable(x.raw, x.hdr - 1);
+    x.tag = shortTag(f.name, x);
+    x.pending = false;
+  }
+
+  async function extraNewest(x) {
+    try {
+      const best = await findNewest(x.name, true);
+      if (!best) return;
+      if (best.f.name === x.name && best.f.lastModified === x.lastModified) return toast(`Already the newest: ${best.f.name}`);
+      await loadExtraFile(x, best.f, best.h);
+      x.known = x.known || [];
+      saveExtras(best.h ? x : null); rebuild();
+      toast(`Using the newest: ${best.f.name}`);
+    } catch (e) { if (e.name !== "AbortError") toast(String(e.message || e), 4000); }
+  }
+
+  /** A remembered table the browser couldn't read without a click: ask now. */
+  async function reconnectExtra(x) {
+    if (!x) return;
+    try {
+      let h = await idb.get(`xh:${extrasFor}:${x.slot}`);
+      if (h && !(await withPermission(h))) h = null;
+      let best = null;
+      try { best = await findNewest(x.name, false); } catch (e) { best = null; }
+      if (best) { await loadExtraFile(x, best.f, best.h); h = best.h; }
+      else if (h) await loadExtraFile(x, await h.getFile(), h);
+      else return openDialog(x);   // no handle (dropped file / other browser): choose it again
+      saveExtras(h ? x : null); rebuild();
+      toast(`Loaded ${x.name}`);
+    } catch (e) { toast(`Can't load ${x.name}: ${e.message || e}`, 4000); openDialog(x); }
+  }
+
+  function serial(x) {
+    const from = x.from.src === "main" ? { src: "main", col: x.from.col } : { src: extras.findIndex(e => e.id === x.from.src), col: x.from.col };
+    return { name: x.name, sheet: x.sheet, hdr: x.hdr, from, to: x.to, mode: x.mode, order: x.order, checked: x.checked,
+      known: x.table ? x.table.headers : x.known, color: x.color };
+  }
+  /** Remembers the added tables for this kind of main file; `withHandle`: also store that table's file handle. */
+  async function saveExtras(withHandle) {
+    const key = extraKey(); if (!key) return;
+    extras.forEach((x, i) => (x.slot = i));
+    state.extras = state.extras || {};
+    state.extras[key] = extras.map(serial);
+    save();
+    for (const x of extras) if (x.handle && (!withHandle || withHandle === x)) await idb.set(`xh:${key}:${x.slot}`, x.handle);
+  }
+
+  /** On opening a main file kind: bring back its added tables, newest snapshots when the folder is allowed. */
+  async function restoreExtras() {
+    const key = extraKey();
+    extrasFor = key;
+    extras = [];
+    const saved = ((state.extras || {})[key]) || [];
+    if (!saved.length) { rebuild(); return; }
+    saved.forEach((sx, i) => {
+      extras.push({ id: nextId++, slot: i, color: sx.color ?? i % 6, name: sx.name, tag: null, sheet: sx.sheet, hdr: sx.hdr,
+        from: sx.from, to: sx.to, mode: sx.mode || "first", order: sx.order || [], checked: sx.checked || [], known: sx.known, pending: true });
+    });
+    extras.forEach(x => (x.tag = shortTag(x.name, x)));
+    extras.forEach(x => { if (x.from.src !== "main") x.from = { src: (extras[x.from.src] || {}).id, col: x.from.col }; });
+    rebuild();
+    for (const x of extras) {
+      if (extrasFor !== key) return;
+      try {
+        let best = null;
+        try { best = await findNewest(x.name, false); } catch (e) { best = null; }
+        if (best) { await loadExtraFile(x, best.f, best.h); continue; }
+        const h = await idb.get(`xh:${key}:${x.slot}`);
+        if (h && (await h.queryPermission({ mode: "read" })) === "granted") await loadExtraFile(x, await h.getFile(), h);
+      } catch (e) { /* stays pending */ }
+    }
+    if (extrasFor === key) rebuild();
+  }
+
+  // ---------- the add / change dialog ----------
+  let dlg = null;   // {x (when changing), name, handle, sheets, sheet, raw, table, lastModified}
+  $("addSrc").onclick = () => openDialog(null);
+
+  function openDialog(x) {
+    if (!file || !table.headers.length) return toast("Open the main file first");
+    dlg = { x, name: null };
+    $("xTitle").textContent = x ? `Columns from ${x.name}` : "Add columns from another table";
+    $("xOk").textContent = x ? "Save" : "Add columns";
+    $("xDialog").classList.remove("hidden");
+    if (x && !x.pending && x.table) {
+      Object.assign(dlg, { name: x.name, handle: x.handle, sheets: x.sheets, sheet: x.sheet, raw: x.raw, hdr: x.hdr, lastModified: x.lastModified });
+      dialogTable(x.from, x.to, x.mode, x.checked);
+    } else {
+      $("xFileName").innerHTML = `<span class="nm muted">${x ? "Choose " + esc(x.name) + " (or a newer snapshot) again" : "No table chosen — open or drop an Excel / CSV file"}</span>`;
+      ["xStep2", "xStep3"].forEach(id => $(id).classList.add("off"));
+      $("xSheetRow").classList.add("hidden");
+      $("xNewest").disabled = !x;
+      $("xOk").disabled = true;
+      $("xCols").innerHTML = ""; $("xPreview").textContent = "";
+    }
+  }
+  function closeDialog() { $("xDialog").classList.add("hidden"); dlg = null; }
+  $("xCancel").onclick = closeDialog;
+  $("xDialog").addEventListener("mousedown", e => { if (e.target === $("xDialog")) closeDialog(); });
+  addEventListener("keydown", e => { if (e.key === "Escape" && dlg) closeDialog(); });
+
+  async function dialogFile(f, handle) {
+    try {
+      const sheetsX = await readFile(f, handle);
+      const prev = dlg.x && dlg.x.sheet;
+      const sheet = sheetsX.some(s => s.sheet === prev) ? prev : sheetsX[0].sheet;
+      Object.assign(dlg, { name: f.name, handle: handle || null, sheets: sheetsX, sheet, lastModified: f.lastModified });
+      dlg.raw = C.trimRows(sheetsX.find(s => s.sheet === sheet).data);
+      dlg.hdr = dlg.x && dlg.x.hdr <= Math.min(dlg.raw.length, C.HEADER_SCAN) ? dlg.x.hdr : C.guessHeaderRow(dlg.raw) + 1;
+      if (handle) rememberRecent(handle);
+      const x = dlg.x;
+      dialogTable(x ? x.from : null, x ? x.to : null, x ? x.mode : "first", x ? x.checked : []);
+    } catch (e) { toast(`Can't read ${f.name}: ${e.message || e}`, 5000); }
+  }
+
+  /** Fill steps 2 and 3 from the dialog's table; keeps the given choices where they fit. */
+  function dialogTable(from, to, mode, checked) {
+    const t = C.makeTable(dlg.raw, dlg.hdr - 1);
+    dlg.table = t;
+    const sz = dlg.raw.length;
+    $("xFileName").innerHTML = `<span class="nm"></span><span class="meta"></span>`;
+    $("xFileName").querySelector(".nm").textContent = dlg.name;
+    $("xFileName").querySelector(".meta").textContent = `· ${fmtNum(t.rows.length)} rows`;
+    $("xSheetRow").classList.remove("hidden");
+    $("xSheet").innerHTML = ""; dlg.sheets.forEach(s => $("xSheet").add(new Option(s.sheet, s.sheet)));
+    $("xSheet").value = dlg.sheet; $("xSheet").disabled = dlg.sheets.length < 2;
+    $("xHdr").value = dlg.hdr;
+    $("xNewest").disabled = false;
+    ["xStep2", "xStep3"].forEach(id => $(id).classList.remove("off"));
+    // step 2: result column (main columns, then columns of earlier tables) = this table's column
+    const fromSel = $("xFrom"); fromSel.innerHTML = "";
+    const before = dlg.x ? extras.slice(0, extras.indexOf(dlg.x)) : extras;
+    const options = [];
+    const og1 = document.createElement("optgroup"); og1.label = `Main · ${file.name}`;
+    for (const h of table.headers) { const v = JSON.stringify({ src: "main", col: h }); og1.appendChild(new Option(h, v)); options.push(v); }
+    fromSel.appendChild(og1);
+    for (const e of before) {
+      if (e.pending || !e.table) continue;
+      const og = document.createElement("optgroup"); og.label = e.name;
+      for (const h of e.checked.filter(n => e.table.headers.includes(n))) { const v = JSON.stringify({ src: e.id, col: h }); og.appendChild(new Option(`${h} · ${e.tag}`, v)); options.push(v); }
+      fromSel.appendChild(og);
+    }
+    const fromV = from && options.includes(JSON.stringify(from)) ? JSON.stringify(from) : JSON.stringify({ src: "main", col: table.headers[keyCol] });
+    fromSel.value = fromV;
+    const toSel = $("xTo"); toSel.innerHTML = "";
+    t.headers.forEach(h => toSel.add(new Option(h, h)));
+    const fromCol = JSON.parse(fromV).col;
+    toSel.value = t.headers.includes(to) ? to : t.headers.includes(fromCol) ? fromCol : t.headers[C.guessKeyColumn(t.headers)];
+    document.querySelectorAll('input[name="xMode"]').forEach(r => (r.checked = r.value === (mode || "first")));
+    dialogColumns(checked || []);
+    dialogPreview();
+  }
+
+  function dialogColumns(checked) {
+    const t = dlg.table, to = $("xTo").value, box = $("xCols");
+    const keep = new Set(checked.length ? checked : [...box.querySelectorAll("input:checked")].map(i => i.value));
+    box.innerHTML = "";
+    for (const h of t.headers) {
+      if (h === to) continue;
+      const l = document.createElement("label");
+      l.innerHTML = `<input type="checkbox"><span></span>`;
+      l.querySelector("input").value = h; l.querySelector("input").checked = keep.has(h);
+      l.querySelector("span").textContent = h; l.title = h;
+      box.appendChild(l);
+    }
+    $("xColSearch").classList.toggle("hidden", t.headers.length <= 18);
+    $("xColSearch").value = "";
+    dialogCount();
+  }
+  function dialogCount() {
+    const n = $("xCols").querySelectorAll("input:checked").length;
+    $("xOk").disabled = !dlg || !dlg.table || (!n && !dlg.x);
+    if (!dlg.x) $("xOk").textContent = n ? `Add ${n} column${n > 1 ? "s" : ""}` : "Add columns";
+  }
+  function dialogPreview() {
+    if (!dlg || !dlg.table || !result) return;
+    const from = JSON.parse($("xFrom").value);
+    const to = dlg.table.headers.indexOf($("xTo").value);
+    const values = result.rows.map((r, i) => sourceValue(from, i));
+    const hits = C.matchRows(values, dlg.table, to);
+    let asked = 0, matched = 0, multi = 0;
+    const keysSeen = new Set();
+    values.forEach((v, i) => { const k = C.normKey(v); if (!k || keysSeen.has(k)) return; keysSeen.add(k); asked++; if (hits[i].length) matched++; if (hits[i].length > 1) multi++; });
+    $("xPreview").innerHTML = asked
+      ? `Preview: <b>${matched} of ${asked}</b> values found${asked - matched ? ` · ${asked - matched} not found` : ""}${multi ? ` · ${multi} with several rows` : ""}`
+      : "Preview: paste keys first to see how many match";
+  }
+  $("xFrom").onchange = dialogPreview;
+  $("xTo").onchange = () => { dialogColumns([]); dialogPreview(); };
+  $("xCols").addEventListener("change", dialogCount);
+  $("xColSearch").oninput = () => { const q = $("xColSearch").value.trim().toLowerCase(); $("xCols").querySelectorAll("label").forEach(l => l.classList.toggle("hidden", !!q && !l.title.toLowerCase().includes(q))); };
+  $("xSheet").onchange = () => { dlg.sheet = $("xSheet").value; dlg.raw = C.trimRows(dlg.sheets.find(s => s.sheet === dlg.sheet).data); dlg.hdr = C.guessHeaderRow(dlg.raw) + 1; dialogTable(null, null, null, []); };
+  $("xHdr").onchange = () => { dlg.hdr = Number($("xHdr").value) || 1; dialogTable(null, null, null, []); };
+  $("xOpen").onclick = async () => {
+    if (window.showOpenFilePicker) {
+      try { const [h] = await showOpenFilePicker({ types: [{ description: "Excel / CSV", accept: { "application/octet-stream": [".xlsx", ".xlsm", ".csv"] } }] }); await dialogFile(await h.getFile(), h); }
+      catch (e) { if (e.name !== "AbortError") toast(String(e.message || e)); }
+    } else $("xFileInput").click();
+  };
+  $("xFileInput").onchange = e => { const f = e.target.files[0]; if (f) dialogFile(f); e.target.value = ""; };
+  $("xNewest").onclick = async () => {
+    const name = dlg.name || (dlg.x && dlg.x.name); if (!name) return;
+    try { const best = await findNewest(name, true); if (best) await dialogFile(best.f, best.h); } catch (e) { if (e.name !== "AbortError") toast(String(e.message || e)); }
+  };
+  $("xRecentBtn").onclick = async e => {
+    e.stopPropagation();
+    const m = $("xRecentMenu");
+    if (m.classList.contains("open")) return m.classList.remove("open");
+    const list = (await idb.get("recent")) || [];
+    m.innerHTML = list.length ? "" : `<div class="muted" style="padding:8px 10px">No recent files yet</div>`;
+    for (const h of list) {
+      const b = document.createElement("button"); b.textContent = h.name;
+      b.onclick = async () => { m.classList.remove("open"); try { if (await withPermission(h)) await dialogFile(await h.getFile(), h); } catch (x) { toast(`Can't open ${h.name}`); } };
+      m.appendChild(b);
+    }
+    m.classList.add("open");
+  };
+  $("xDialog").addEventListener("click", e => { if (!e.target.closest(".recent")) $("xRecentMenu").classList.remove("open"); });
+  // dropping a file while the dialog is open goes to the dialog
+  addEventListener("drop", e => {
+    if (!dlg || !e.dataTransfer.files.length) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    dragDepth = 0; document.body.classList.remove("dragover");
+    const f = e.dataTransfer.files[0];
+    const item = e.dataTransfer.items && e.dataTransfer.items[0];
+    Promise.resolve(item && item.getAsFileSystemHandle ? item.getAsFileSystemHandle().catch(() => null) : null)
+      .then(h => dialogFile(f, h && h.kind === "file" ? h : null));
+  }, true);
+
+  $("xOk").onclick = async () => {
+    if (!dlg || !dlg.table) return;
+    const checked = [...$("xCols").querySelectorAll("input:checked")].map(i => i.value);
+    const from = JSON.parse($("xFrom").value);
+    const mode = document.querySelector('input[name="xMode"]:checked').value;
+    let x = dlg.x;
+    if (!x) {
+      const used = new Set(extras.map(e => e.color));
+      let color = 0; while (used.has(color) && color < 5) color++;
+      x = { id: nextId++, color, order: [], known: null };
+      extras.push(x);
+    }
+    Object.assign(x, { name: dlg.name, tag: shortTag(dlg.name, x), handle: dlg.handle, sheets: dlg.sheets, sheet: dlg.sheet, raw: dlg.raw,
+      hdr: dlg.hdr, table: dlg.table, lastModified: dlg.lastModified, from, to: $("xTo").value, mode, checked, pending: false });
+    const order = checked.concat(dlg.table.headers.filter(h => !checked.includes(h) && h !== x.to));
+    x.order = x.order.length ? x.order.filter(n => order.includes(n)).concat(order.filter(n => !x.order.includes(n))) : order;
+    x.known = dlg.table.headers;
+    closeDialog();
+    extrasFor = extraKey();
+    await saveExtras(x);
+    rebuild();
+    toast(`${checked.length} column${checked.length === 1 ? "" : "s"} from ${x.name}`);
+  };
+
+  window.ExApp = { openFile, get grid() { return grid; }, get result() { return result; }, visible, state: () => state, get extras() { return extras; } };
 })();

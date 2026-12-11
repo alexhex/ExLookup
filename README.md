@@ -28,14 +28,7 @@ Built for the everyday "VLOOKUP a list against yesterday's export" job, without 
 
 Shortcuts: `Ctrl+O` open, `Ctrl+Shift+C` copy. Light/dark mode top right.
 
-## Sharing it with a team
 
-ExLookup is one file (`dist/ExLookup.html`, ~2 MB). Ways to hand it out:
-
-- **Synced SharePoint / OneDrive folder** — put the file in a shared library; colleagues *Sync* it and open it from File Explorer. Replacing the file updates everyone. (Opening an `.html` directly in the SharePoint web view won't run it — SharePoint downloads it instead.)
-- **Internal web server** — copy the file to any static web server (IIS, nginx, …) and share the URL; HTTPS recommended. The server only delivers the page; data is still processed in each user's browser.
-
-The version is shown top right.
 
 ## Develop
 

@@ -23,7 +23,7 @@
     return Number(m[3]) * 10000 + (MONTHS.indexOf(m[2].toLowerCase()) + 1) * 100 + Number(m[1]);
   }
 
-  /** 'MARC_status_29-Nov-2026 (2).xlsx' -> 'marc_status'. Same key = same kind of snapshot. */
+  /** 'stock_report_29-Nov-2026 (2).xlsx' -> 'stock_report'. Same key = same kind of snapshot. */
   function fileKey(name) {
     let s = stem(name).replace(DATE_RE_G, " ").replace(COPY_RE, "");
     s = s.replace(/[\s_\-.]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();

@@ -4,8 +4,8 @@ const assert = require("node:assert/strict");
 const C = require("../src/core.js");
 
 test("file key drops the DD-Mon-YYYY date and copy suffixes", () => {
-  assert.equal(C.fileKey("MARC_status_29-Nov-2026.xlsx"), "marc_status");
-  assert.equal(C.fileKey("MARC_status 15-Nov-2026 (2).xlsx"), "marc_status");
+  assert.equal(C.fileKey("stock_report_29-Nov-2026.xlsx"), "stock_report");
+  assert.equal(C.fileKey("stock_report 15-Nov-2026 (2).xlsx"), "stock_report");
   assert.equal(C.fileKey("29-Nov-2026 BoM export.csv"), "bom_export");
   assert.equal(C.fileDate("a_3-Dec-2025.xlsx"), 20251203);
   assert.equal(C.fileDate("no date.xlsx"), null);
@@ -21,22 +21,22 @@ test("header row and key column are guessed", () => {
   assert.equal(C.guessKeyColumn(["Plant", "Material", "Desc"]), 1);
 });
 
-const table = { headers: ["k", "d"], rows: [["SI-01578", "a"], ["SI-01578-E", "b"], ["SI-01579", "c"],
-  ["000123", "d"], ["X-DHET", "e"], ["X-DHET", "f"]] };
+const table = { headers: ["k", "d"], rows: [["AB-1200", "a"], ["AB-1200-B", "b"], ["AB-1201", "c"],
+  ["000123", "d"], ["Z-KIT", "e"], ["Z-KIT", "f"]] };
 
 test("exact match: case-insensitive, leading zeros matter, all rows, not-found rows", () => {
-  const r = C.lookup(table, 0, C.parseKeys("si-01578 123 000123 x-dhet"), [1]);
+  const r = C.lookup(table, 0, C.parseKeys("ab-1200 123 000123 z-kit"), [1]);
   assert.deepEqual(r.rows.map(x => [x.v[0], x.g]), [
-    ["SI-01578", ""], ["123", "missing"], ["000123", ""], ["X-DHET", "multi1"], ["X-DHET", "multi1"]]);
+    ["AB-1200", ""], ["123", "missing"], ["000123", ""], ["Z-KIT", "multi1"], ["Z-KIT", "multi1"]]);
   assert.deepEqual(r.stats, { asked: 4, found: 3, notFound: ["123"], multi: 1 });
   assert.equal(r.hasPattern, false);
 });
 
 test("wildcards: * and ?, each row shown once, matched-by kept", () => {
-  const r = C.lookup(table, 0, C.parseKeys("SI-01578* SI-0157? *-dhet NOPE*"), [1]);
+  const r = C.lookup(table, 0, C.parseKeys("AB-1200* AB-120? *-kit NOPE*"), [1]);
   assert.deepEqual(r.rows.map(x => [x.v[0], x.m]), [
-    ["SI-01578", "SI-01578*"], ["SI-01578-E", "SI-01578*"], ["SI-01579", "SI-0157?"],
-    ["X-DHET", "*-dhet"], ["X-DHET", "*-dhet"], ["NOPE*", "NOPE*"]]);
+    ["AB-1200", "AB-1200*"], ["AB-1200-B", "AB-1200*"], ["AB-1201", "AB-120?"],
+    ["Z-KIT", "*-kit"], ["Z-KIT", "*-kit"], ["NOPE*", "NOPE*"]]);
   assert.equal(r.hasPattern, true);
   assert.deepEqual(r.stats.notFound, ["NOPE*"]);
   assert.equal(C.patternRegex("A.B*").test("A.BC"), true);
@@ -44,8 +44,8 @@ test("wildcards: * and ?, each row shown once, matched-by kept", () => {
 });
 
 test("csv: delimiter sniffed, quotes, cp1252 fallback", () => {
-  const rows = C.readCsv(Buffer.from('Material;Desc;Qty\n0451;"é; x";5\r\nSI-1;y;\n', "latin1"));
-  assert.deepEqual(rows, [["Material", "Desc", "Qty"], ["0451", "é; x", "5"], ["SI-1", "y", ""]]);
+  const rows = C.readCsv(Buffer.from('Material;Desc;Qty\n0451;"é; x";5\r\nK-1;y;\n', "latin1"));
+  assert.deepEqual(rows, [["Material", "Desc", "Qty"], ["0451", "é; x", "5"], ["K-1", "y", ""]]);
 });
 
 test("sorting puts blanks last both ways; numbers before text", () => {
@@ -55,8 +55,8 @@ test("sorting puts blanks last both ways; numbers before text", () => {
 });
 
 test("output keeps codes as text for Excel", () => {
-  const rows = [{ v: ["0451", "5", "SI-1"], g: "missing" }];
-  assert.equal(C.toTsv(["a", "b", "c"], rows), "a\tb\tc\r\n0451\t5\tSI-1\r\n");
+  const rows = [{ v: ["0451", "5", "K-1"], g: "missing" }];
+  assert.equal(C.toTsv(["a", "b", "c"], rows), "a\tb\tc\r\n0451\t5\tK-1\r\n");
   const html = C.toHtml(["a", "b", "c"], rows);
   assert.match(html, /mso-number-format:'\\@';">0451</);
   assert.match(html, /background:#fde8e8/);
@@ -71,20 +71,20 @@ test("xlsx cells: empty, NaN, Infinity become blank cells", () => {
 });
 
 test("lookup rows know their source row", () => {
-  const r = C.lookup(table, 0, C.parseKeys("SI-01578 NOPE"), [1]);
+  const r = C.lookup(table, 0, C.parseKeys("AB-1200 NOPE"), [1]);
   assert.deepEqual(r.rows.map(x => x.src), [0, -1]);
 });
 
 test("columns from another table: first or joined, flags", () => {
   const ref = { headers: ["Material", "Vendor", "Proc"], rows: [
-    ["SI-01578", "V1", "F"], ["X-DHET", "V2", "E"], ["X-DHET", "V3", "E"], ["x-dhet", "V2", "E"]] };
-  const hits = C.matchRows(["si-01578", "X-DHET", "NOPE", ""], ref, 0);
+    ["AB-1200", "V1", "F"], ["Z-KIT", "V2", "E"], ["Z-KIT", "V3", "E"], ["z-kit", "V2", "E"]] };
+  const hits = C.matchRows(["ab-1200", "Z-KIT", "NOPE", ""], ref, 0);
   assert.deepEqual(hits, [[0], [1, 2, 3], [], []]);
   assert.equal(C.extraValue(ref, hits[1], 1, "first"), "V2");
   assert.equal(C.extraValue(ref, hits[1], 1, "join"), "V2; V3");
   assert.equal(C.extraValue(ref, hits[1], 2, "join"), "E");          // one distinct value stays a value
   assert.equal(C.extraValue(ref, hits[2], 1, "first"), "");
-  assert.deepEqual(["si-01578", "X-DHET", "NOPE", ""].map((v, i) => C.matchFlag(v, hits[i])), ["one", "multi", "none", ""]);
+  assert.deepEqual(["ab-1200", "Z-KIT", "NOPE", ""].map((v, i) => C.matchFlag(v, hits[i])), ["one", "multi", "none", ""]);
 });
 
 test("cell fills override the row fill in html and xlsx", () => {

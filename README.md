@@ -17,6 +17,7 @@ Built for the everyday "VLOOKUP a list against yesterday's export" job, without 
 |---|---|
 | **Matching** | Exact, case-insensitive. Leading zeros count (`0123` ≠ `123`). |
 | **Wildcards** | `*` any characters, `?` one character: `SI-01578*`, `*-DHET`, `SI-0157?`. A *Matched by* column then shows which key brought each row; a row is shown once. |
+| **Add columns** | *＋ Add columns from another table* looks up more columns in other files, as many tables as you like (e.g. Procurement type from MM60, vendor from EINA, then price from EINE matched on EINA's info record). Match on any column of the main file or of a table added before; when a value has several rows, use the first (marked yellow) or join them with “; ”. Each table has its own colour; *no match* is shown in grey. The tables are remembered for the next time you open the same kind of file — the newest snapshots when their folder is allowed, otherwise *Load it again* asks for one click. |
 | **Colours** | Pink = key not found. Cyan = a key with several rows (two tints alternate between neighbouring keys). |
 | **Sort & filter** | Click a header to sort (blanks always last), use its filter icon to filter. **Input order** undoes sorting. |
 | **Copy** | Copies what you see (sorted, filtered, column order): cells in Excel — codes such as `0451` stay text — and a formatted table in Outlook / Teams. The arrow menu has *Copy as Markdown* and *Copy not-found keys*. |

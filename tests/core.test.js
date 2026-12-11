@@ -69,3 +69,27 @@ test("xlsx cells: empty, NaN, Infinity become blank cells", () => {
   const { data } = C.toXlsxData(["a", "b", "c", "d", "e"], [{ v: ["", NaN, Infinity, null, undefined], g: "" }]);
   assert.deepEqual(data[1].map(c => c.value), [null, null, null, null, null]);
 });
+
+test("lookup rows know their source row", () => {
+  const r = C.lookup(table, 0, C.parseKeys("SI-01578 NOPE"), [1]);
+  assert.deepEqual(r.rows.map(x => x.src), [0, -1]);
+});
+
+test("columns from another table: first or joined, flags", () => {
+  const ref = { headers: ["Material", "Vendor", "Proc"], rows: [
+    ["SI-01578", "V1", "F"], ["X-DHET", "V2", "E"], ["X-DHET", "V3", "E"], ["x-dhet", "V2", "E"]] };
+  const hits = C.matchRows(["si-01578", "X-DHET", "NOPE", ""], ref, 0);
+  assert.deepEqual(hits, [[0], [1, 2, 3], [], []]);
+  assert.equal(C.extraValue(ref, hits[1], 1, "first"), "V2");
+  assert.equal(C.extraValue(ref, hits[1], 1, "join"), "V2; V3");
+  assert.equal(C.extraValue(ref, hits[1], 2, "join"), "E");          // one distinct value stays a value
+  assert.equal(C.extraValue(ref, hits[2], 1, "first"), "");
+  assert.deepEqual(["si-01578", "X-DHET", "NOPE", ""].map((v, i) => C.matchFlag(v, hits[i])), ["one", "multi", "none", ""]);
+});
+
+test("cell fills override the row fill in html and xlsx", () => {
+  const rows = [{ v: ["k", "v"], g: "multi1", cf: [null, "several"] }];
+  assert.match(C.toHtml(["a", "b"], rows), /background:#e0f4f7;[^>]*>k<.*background:#fff1c2;/s);
+  const { data } = C.toXlsxData(["a", "b"], rows);
+  assert.deepEqual(data[1].map(c => c.backgroundColor), ["#e0f4f7", "#fff1c2"]);
+});

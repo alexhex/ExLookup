@@ -99,10 +99,50 @@ with sync_playwright() as p:
     check(seen == sorted(seen, key=ORDER.index), f"xlsx sheet elements in Excel's order {seen}")
     check(not re.search(r"<v>(NaN|-?Infinity|undefined|null)</v>", sheet), "no NaN/Infinity values in xlsx")
 
+    # columns from other tables: MM60-like by material, then a price table chained on its column
+    pg.fill("#keys", "104869055\nsi-01578\nNOPE")
+    pg.wait_for_timeout(400)
+    ref1 = tmp / "REF_PROC_01-Dec-2026.xlsx"
+    wb = Workbook(); ws = wb.active
+    ws.append(["Material", "Procurement type", "Group"])
+    for r in [["104869055", "E", "G1"], ["SI-01578", "F", "G2"], ["SI-01578", "F", "G3"]]:
+        ws.append(r)
+    wb.save(ref1)
+    ref2 = tmp / "REF_GROUP_01-Dec-2026.csv"
+    ref2.write_text("Group;Owner\nG1;Anna\nG2;Marc\n", encoding="utf-8")
+
+    def add(path, ticks, frm=None, to=None):
+        pg.click("#addSrc")
+        pg.set_input_files("#xFileInput", str(path))
+        pg.wait_for_timeout(500)
+        if frm:
+            pg.select_option("#xFrom", label=frm)
+        if to:
+            pg.select_option("#xTo", to)
+        for t in ticks:
+            pg.locator(f"#xCols input[value='{t}']").check()
+        pg.click("#xOk")
+        pg.wait_for_timeout(500)
+
+    add(ref1, ["Procurement type", "Group"])
+    add(ref2, ["Owner"], frm="Group · REF", to="Group")
+    v = vis()
+    check(v["headers"][-3:] == ["Procurement type", "Group", "Owner"], "columns added from two tables")
+    by_key = {str(r["v"][0]): r for r in v["rows"]}
+    check(by_key["104869055"]["v"][-3:] == ["E", "G1", "Anna"], "chained match through an added column")
+    check(by_key["SI-01578"]["cf"][-3:] == ["several", "several", None], "several matches marked for copy/export")
+    check(by_key["NOPE"]["v"][-3:] == ["", "", ""], "not-found keys get no added values")
+    chips = pg.inner_text("#chips")
+    check("REF: 3/3 rows matched · 1 several" in chips and "REF_GROUP: 3/3 rows matched" in chips, "per-table match counts and distinct tags")
+    pg.reload()
+    pg.set_input_files("#fileInput", f1)
+    pg.wait_for_timeout(700)
+    check(pg.evaluate("ExApp.extras.map(x => x.pending)") == [True, True], "added tables remembered (waiting to be loaded again)")
+
     pg.reload()
     pg.set_input_files("#fileInput", f2)   # next snapshot: same layout, new column marked
     pg.wait_for_timeout(700)
-    check(vis()["headers"][2:] == ["Price", "Desc"], "layout remembered across dated snapshots")
+    check(vis()["headers"][1:] == ["Price", "Desc"], "layout remembered across dated snapshots")
     check(pg.locator("#cols li[data-name='MRP'] .badge").count() == 1, "new column marked")
     check(not errors, f"no page errors {errors}")
     b.close()

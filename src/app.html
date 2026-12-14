@@ -30,6 +30,8 @@ header h1 { font-size: 19px; margin: 0; font-weight: 600; }
 header .sub { color: var(--muted); font-size: 13px; }
 header .sp { flex: 1; }
 .ver { color: var(--muted); font-size: 12px; }
+.lang { font-size: 13px; color: var(--primary); text-decoration: none; padding: 3px 9px; border: 1px solid var(--line); border-radius: 6px; }
+.lang:hover { background: var(--hover); }
 main { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; min-height: 0; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 .bar { display: flex; align-items: flex-end; gap: 10px; padding: 10px 12px; flex-wrap: wrap; }
@@ -127,6 +129,7 @@ body.dragover .drop-overlay { display: flex; }
 .ag-header-cell.src-h::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--sc); }
 .src-tag { font-size: 10.5px; font-weight: 500; border-radius: 4px; padding: 0 5px; margin-left: 6px; background: color-mix(in srgb, var(--sc) 14%, transparent); color: var(--sc); white-space: nowrap; }
 .ag-cell.cell-nomatch::after { content: "no match"; color: #aab0ba; font-style: italic; }
+body.lang-zh .ag-cell.cell-nomatch::after { content: "无匹配"; font-style: normal; }
 .ag-cell.cell-several { box-shadow: inset 3px 0 0 #e7b416; }
 .chip.srcchip { border-color: transparent; background: color-mix(in srgb, var(--sc) 12%, var(--panel)); color: color-mix(in srgb, var(--sc) 80%, var(--text)); }
 .chip.srcchip.pend { cursor: pointer; }
@@ -174,6 +177,7 @@ body.dragover .drop-overlay { display: flex; }
   <h1>ExLookup</h1>
   <span class="sub">batch lookup for Excel &amp; CSV · your data stays on this computer</span>
   <span class="sp"></span>
+  <a class="lang" id="langLink" href="__OTHER_FILE__" title="__OTHER_TITLE__">__OTHER_LABEL__</a>
   <span class="ver">v__VERSION__</span>
   <button class="btn ghost icon" id="themeBtn" title="Dark / light"><svg><use href="#i-moon"/></svg></button>
 </header>
@@ -275,6 +279,8 @@ body.dragover .drop-overlay { display: flex; }
 <div class="toast" id="toast"></div>
 <div class="drop-overlay">Drop the Excel / CSV file</div>
 
+<script>window.EX_LANG = "__LANG__";</script>
+<script>/*__AGLOCALE__*/</script>
 <script>/*__AGGRID__*/</script>
 <script>/*__READXLSX__*/</script>
 <script>/*__WRITEXLSX__*/</script>

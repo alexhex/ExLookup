@@ -1,5 +1,7 @@
 # ExLookup
 
+[English](https://alexhex.github.io/ExLookup/dist/ExLookup.html) · [中文](https://alexhex.github.io/ExLookup/dist/ExLookup.zh.html)
+
 **Batch lookup for Excel & CSV, in one HTML file.** Paste a list of keys, open a spreadsheet, tick the columns you want — get every matching row, sortable and filterable, ready to paste back into Excel, Outlook or Teams.
 
 Built for the everyday "VLOOKUP a list against yesterday's export" job, without pivot tables.
@@ -34,7 +36,7 @@ Shortcuts: `Ctrl+O` open, `Ctrl+Shift+C` copy. Light/dark mode top right.
 
 ```
 npm ci              # fetch the three libraries into node_modules/
-python build.py     # -> dist/ExLookup.html (libraries inlined)
+python build.py     # -> dist/ExLookup.html (English) and dist/ExLookup.zh.html (Chinese), libraries inlined
 npm test            # core logic (Node)
 python tests/e2e.py # browser test of the built file (needs playwright + openpyxl)
 ```
@@ -42,6 +44,8 @@ python tests/e2e.py # browser test of the built file (needs playwright + openpyx
 - `src/core.js` — reading CSV, header/key guessing, matching, output formats (no DOM, tested in Node)
 - `src/app.js` — the page: files, columns, grid, clipboard, memory
 - `src/app.html` — layout and styles; `build.py` inlines the libraries and scripts
+- `src/i18n.js` — every text of the page in English with its Chinese; the Chinese build shows the Chinese, a missing entry stays English. New texts in `app.js` go through `t("…")` and get a line here.
+- `src/aggrid-zh-cn.json` — AG Grid's own Chinese texts (filter menus), from `@ag-grid-community/locale` 36.3.0
 
 Bump `version` in `package.json` before building a release.
 
@@ -53,4 +57,5 @@ All MIT-licensed, bundled into the HTML file:
 |---|---|---|
 | [AG Grid Community](https://www.ag-grid.com/) | 36.3.0 | result table (sorting, filtering, column moving) — Community edition only, no Enterprise features |
 | [read-excel-file](https://gitlab.com/catamphetamine/read-excel-file) | 9.3.24 | reading `.xlsx` |
+| [@ag-grid-community/locale](https://www.ag-grid.com/) | 36.3.0 | Chinese texts of the grid's menus (Chinese build only) |
 | [write-excel-file](https://gitlab.com/catamphetamine/write-excel-file) | 4.1.8 | writing the exported `.xlsx` |

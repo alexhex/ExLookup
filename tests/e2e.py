@@ -144,6 +144,17 @@ with sync_playwright() as p:
     pg.wait_for_timeout(700)
     check(vis()["headers"][1:] == ["Price", "Desc"], "layout remembered across dated snapshots")
     check(pg.locator("#cols li[data-name='MRP'] .badge").count() == 1, "new column marked")
+    # Chinese build: same app, Chinese texts, links to each other
+    pg.goto((ROOT / "dist" / "ExLookup.zh.html").as_uri())
+    pg.wait_for_timeout(300)
+    check(pg.inner_text("#copyBtn").strip() == "复制" and pg.get_attribute("#keys", "placeholder").startswith("粘贴查找值"),
+          "Chinese build shows Chinese texts")
+    check(pg.get_attribute("#langLink", "href") == "ExLookup.html", "Chinese build links to the English one")
+    pg.set_input_files("#fileInput", f1)
+    pg.wait_for_timeout(600)
+    pg.fill("#keys", "400100\nNOPE")
+    pg.wait_for_timeout(400)
+    check("✓ 找到 1" in pg.inner_text("#chips") and "未找到 1" in pg.inner_text("#chips"), "Chinese build works")
     check(not errors, f"no page errors {errors}")
     b.close()
 

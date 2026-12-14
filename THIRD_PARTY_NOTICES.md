@@ -3,6 +3,7 @@
 `dist/ExLookup.html` bundles the following libraries. Each is distributed under the MIT License; their copyright notices are kept in the bundled code and reproduced here.
 
 - **ag-grid-community 36.3.0** — Copyright (c) 2015-2026 AG GRID LTD — MIT
+- **@ag-grid-community/locale 36.3.0** (Chinese texts, `src/aggrid-zh-cn.json`, Chinese build) — Copyright (c) 2015-2026 AG GRID LTD — MIT
 - **read-excel-file 9.3.24** — Copyright (c) 2018 gitlab.com/catamphetamine — MIT
 - **write-excel-file 4.1.8** — Copyright (c) 2018 gitlab.com/catamphetamine — MIT
 

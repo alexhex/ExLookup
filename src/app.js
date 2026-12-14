@@ -4,6 +4,9 @@
 (function () {
   "use strict";
   const C = window.ExCore;
+  const { t, lang } = window.ExI18n;
+  const tr = t;   // for functions where `t` is a local table
+  window.ExI18n.translatePage(document);
   const $ = id => document.getElementById(id);
   const STORE = "exlookup.v1";
 
@@ -89,7 +92,7 @@
       document.body.style.cursor = "wait";
       sheets = await readFile(f, handle);
     } catch (e) {
-      toast(`Can't read ${f.name}: ${e.message || e}`, 5000);
+      toast(t("Can't read {name}: {err}", { name: f.name, err: e.message || e }), 5000);
       return;
     } finally { document.body.style.cursor = ""; }
     file = { name: f.name, size: f.size, lastModified: f.lastModified, handle };
@@ -103,9 +106,9 @@
     const d = new Date(f.lastModified);
     $("fileName").innerHTML = `<span class="nm"></span><span class="meta"></span>`;
     $("fileName").querySelector(".nm").textContent = f.name;
-    $("fileName").querySelector(".meta").textContent = `· ${(f.size / 1024).toFixed(0)} KB · saved ${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+    $("fileName").querySelector(".meta").textContent = t("· {kb} KB · saved {date} {time}", { kb: (f.size / 1024).toFixed(0), date: d.toLocaleDateString(), time: d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
     $("fileName").title = f.name;
-    $("mainGroupName").textContent = `Main · ${f.name}`;
+    $("mainGroupName").textContent = t("Main · {name}", { name: f.name });
     document.title = `ExLookup — ${f.name}`;
   }
 
@@ -147,7 +150,7 @@
     let handle = null;
     if (item && item.getAsFileSystemHandle) { try { handle = await item.getAsFileSystemHandle(); } catch (x) { /* ignore */ } }
     const f = e.dataTransfer.files[0];
-    if (!/\.(xlsx|xlsm|csv|txt)$/i.test(f.name)) return toast("Drop an .xlsx, .xlsm or .csv file");
+    if (!/\.(xlsx|xlsm|csv|txt)$/i.test(f.name)) return toast(t("Drop an .xlsx, .xlsm or .csv file"));
     openFile(f, handle && handle.kind === "file" ? handle : null);
   });
 
@@ -168,13 +171,13 @@
     if (m.classList.contains("open")) return m.classList.remove("open");
     const list = (await idb.get("recent")) || [];
     m.innerHTML = "";
-    if (!list.length) m.innerHTML = `<div class="muted" style="padding:8px 10px">No recent files yet${window.showOpenFilePicker ? "" : " (needs Edge or Chrome)"}</div>`;
+    if (!list.length) m.innerHTML = `<div class="muted" style="padding:8px 10px">${t("No recent files yet")}${window.showOpenFilePicker ? "" : t(" (needs Edge or Chrome)")}</div>`;
     for (const h of list) {
       const b = document.createElement("button"); b.textContent = h.name;
       b.onclick = async () => {
         m.classList.remove("open");
         try { if (await withPermission(h)) openFile(await h.getFile(), h); }
-        catch (x) { toast(`Can't open ${h.name}: it may have been moved or deleted`, 4000); }
+        catch (x) { toast(t("Can't open {name}: it may have been moved or deleted", { name: h.name }), 4000); }
       };
       m.appendChild(b);
     }
@@ -186,7 +189,7 @@
    *  interactive: may ask for the folder (needs a click); otherwise only uses a folder
    *  already allowed. Returns null when none is found. */
   async function findNewest(name, interactive) {
-    if (!window.showDirectoryPicker) { if (interactive) toast("Newest needs Edge or Chrome", 4000); return null; }
+    if (!window.showDirectoryPicker) { if (interactive) toast(t("Newest needs Edge or Chrome"), 4000); return null; }
     const key = C.fileKey(name);
     let dir = await idb.get(`dir:${key}`);
     if (dir) {
@@ -195,7 +198,7 @@
     }
     if (!dir) {
       if (!interactive) return null;
-      toast("Choose the folder that holds the snapshots (asked once per file type)", 4000);
+      toast(t("Choose the folder that holds the snapshots (asked once per file type)"), 4000);
       dir = await showDirectoryPicker({ id: "exlookup", mode: "read" });
       await idb.set(`dir:${key}`, dir);
     }
@@ -208,18 +211,18 @@
       const rank = [d || (md.getFullYear() * 10000 + (md.getMonth() + 1) * 100 + md.getDate()), f.lastModified];
       if (!bestRank || rank[0] > bestRank[0] || (rank[0] === bestRank[0] && rank[1] > bestRank[1])) { best = { h, f }; bestRank = rank; }
     }
-    if (!best && interactive) { await idb.set(`dir:${key}`, null); toast(`No snapshot of “${key}” in that folder — try Newest again to pick another`, 5000); }
+    if (!best && interactive) { await idb.set(`dir:${key}`, null); toast(t("No snapshot of “{key}” in that folder — try Newest again to pick another", { key }), 5000); }
     return best;
   }
 
   $("newestBtn").onclick = async () => {
-    if (!file) return toast("Open a file first — Newest looks for later snapshots of it");
+    if (!file) return toast(t("Open a file first — Newest looks for later snapshots of it"));
     try {
       const best = await findNewest(file.name, true);
       if (!best) return;
-      if (best.f.name === file.name && best.f.lastModified === file.lastModified) return toast(`Already the newest: ${best.f.name}`);
+      if (best.f.name === file.name && best.f.lastModified === file.lastModified) return toast(t("Already the newest: {name}", { name: best.f.name }));
       await openFile(best.f, best.h);
-      toast(`Opened the newest: ${best.f.name}`);
+      toast(t("Opened the newest: {name}", { name: best.f.name }));
     } catch (e) { if (e.name !== "AbortError") toast(String(e.message || e), 4000); }
   };
 
@@ -236,8 +239,8 @@
     saveLayout();
     rebuild();
     if (report) {
-      let msg = `${file.name}: ${fmtNum(table.rows.length)} rows, ${heads.length} columns`;
-      if (missing.length) msg += ` · ticked before but not here: ${missing.join(", ")}`;
+      let msg = t("{name}: {rows} rows, {cols} columns", { name: file.name, rows: fmtNum(table.rows.length), cols: heads.length });
+      if (missing.length) msg += t(" · ticked before but not here: {list}", { list: missing.join(", ") });
       toast(msg, missing.length ? 5000 : 2600);
     }
   }
@@ -252,7 +255,7 @@
     li.querySelector("span").textContent = name;
     li.querySelector("span").title = name;
     li.querySelector("input").checked = checked;
-    if (isNew) { const b = document.createElement("span"); b.className = "badge"; b.textContent = "new"; b.title = "New in this snapshot"; li.appendChild(b); }
+    if (isNew) { const b = document.createElement("span"); b.className = "badge"; b.textContent = t("new"); b.title = t("New in this snapshot"); li.appendChild(b); }
     return li;
   }
 
@@ -267,7 +270,7 @@
     const missing = (m.checked || []).filter(c => !heads.includes(c));
     const ul = $("cols"); ul.innerHTML = "";
     for (const c of order) ul.appendChild(makeLi(c, tick.has(c), !known.has(c)));
-    $("keyInfo").innerHTML = key ? `<svg width="15" height="15"><use href="#i-key"/></svg><b></b> · always first` : "";
+    $("keyInfo").innerHTML = key ? `<svg width="15" height="15"><use href="#i-key"/></svg><b></b>${esc(t(" · always first"))}` : "";
     if (key) $("keyInfo").querySelector("b").textContent = key;
     filterColumns();
     return missing;
@@ -356,6 +359,7 @@
     if (grid) return;
     grid = agGrid.createGrid($("grid"), {
       theme: gridTheme(),
+      localeText: lang === "zh" && window.AG_LOCALE_ZH ? window.AG_LOCALE_ZH : undefined,
       columnDefs: [], rowData: [],
       defaultColDef: { sortable: true, resizable: true, filter: true, minWidth: 110, comparator: (a, b, na, nb, desc) => C.compare(a, b, desc) },
       getRowClass: p => (p.data && p.data.__g ? `row-${p.data.__g}` : ""),
@@ -386,11 +390,11 @@
       pinned: j === 0 ? "left" : null, lockPosition: j === 0 ? "left" : false,
       type: j && numeric(j) ? "rightAligned" : undefined,
       valueFormatter: p => C.show(p.value),
-      tooltipValueGetter: j === 0 ? p => (p.data.__g === "missing" ? "Not found in the source file" : p.data.__g ? "This key brought several rows" : null) : undefined,
+      tooltipValueGetter: j === 0 ? p => (p.data.__g === "missing" ? t("Not found in the source file") : p.data.__g ? t("This key brought several rows") : null) : undefined,
     }));
     if (result.hasPattern) defs.splice(1, 0, {
-      colId: "__matched", field: "__m", headerName: "Matched by", pinned: "left", lockPosition: "left",
-      headerTooltip: "The pasted key (or * ? pattern) that brought this row",
+      colId: "__matched", field: "__m", headerName: t("Matched by"), pinned: "left", lockPosition: "left",
+      headerTooltip: t("The pasted key (or * ? pattern) that brought this row"),
       cellStyle: { color: "var(--muted)" },
     });
     const rows = result.rows.map((r, i) => { const o = { __g: r.g, __i: i, __m: r.m }; r.v.forEach((v, j) => (o[`c${j}`] = v)); return o; });
@@ -437,21 +441,21 @@
 
   function updateChips() {
     const el = $("chips");
-    if (!result) { el.innerHTML = `<span class="muted">${file ? "Paste keys on the left." : ""}</span>`; return; }
+    if (!result) { el.innerHTML = `<span class="muted">${file ? t("Paste keys on the left.") : ""}</span>`; return; }
     const s = result.stats;
-    if (!s.asked) { el.innerHTML = `<span class="muted">Paste keys on the left.</span>`; return; }
+    if (!s.asked) { el.innerHTML = `<span class="muted">${t("Paste keys on the left.")}</span>`; return; }
     const shownRows = grid ? grid.getDisplayedRowCount() : result.rows.length;
-    const parts = [`<span class="chip">${s.asked} keys</span>`, `<span class="chip ok">✓ ${s.found} found</span>`];
-    if (s.notFound.length) parts.push(`<span class="chip bad" id="nfChip">✕ ${s.notFound.length} not found</span>`);
-    if (s.multi) parts.push(`<span class="chip multi">${s.multi} with several rows</span>`);
+    const parts = [`<span class="chip">${t("{n} keys", { n: s.asked })}</span>`, `<span class="chip ok">${t("✓ {n} found", { n: s.found })}</span>`];
+    if (s.notFound.length) parts.push(`<span class="chip bad" id="nfChip">${t("✕ {n} not found", { n: s.notFound.length })}</span>`);
+    if (s.multi) parts.push(`<span class="chip multi">${t("{n} with several rows", { n: s.multi })}</span>`);
     for (const x of extras) {
       const style = `style="--sc:var(--s${x.color})"`;
-      if (x.pending) { parts.push(`<span class="chip srcchip pend" data-ext="${x.id}" ${style} title="Click to load it again">■ ${esc(x.tag)}: not loaded — reconnect</span>`); continue; }
+      if (x.pending) { parts.push(`<span class="chip srcchip pend" data-ext="${x.id}" ${style} title="${esc(t("Click to load it again"))}">${esc(t("■ {tag}: not loaded — reconnect", { tag: x.tag }))}</span>`); continue; }
       if (!x.stats) continue;
       const st = x.stats;
-      parts.push(`<span class="chip srcchip" ${style} title="${esc(x.name)}">■ ${esc(x.tag)}: ${st.matched}/${st.asked} rows matched${st.multi ? ` · ${st.multi} ${x.mode === "join" ? "joined" : "several"}` : ""}${st.badFrom ? " · match column missing" : ""}</span>`);
+      parts.push(`<span class="chip srcchip" ${style} title="${esc(x.name)}">${esc(t("■ {tag}: {m}/{a} rows matched", { tag: x.tag, m: st.matched, a: st.asked }))}${st.multi ? esc(t(x.mode === "join" ? " · {n} joined" : " · {n} several", { n: st.multi })) : ""}${st.badFrom ? esc(t(" · match column missing")) : ""}</span>`);
     }
-    parts.push(`<span class="muted">${fmtNum(shownRows)}${shownRows !== result.rows.length ? ` of ${fmtNum(result.rows.length)}` : ""} rows</span>`);
+    parts.push(`<span class="muted">${shownRows !== result.rows.length ? t("{shown} of {total} rows", { shown: fmtNum(shownRows), total: fmtNum(result.rows.length) }) : t("{shown} rows", { shown: fmtNum(shownRows) })}</span>`);
     el.innerHTML = parts.join(" ");
     if ($("nfChip")) $("nfChip").title = s.notFound.join("\n");
     el.querySelectorAll(".srcchip.pend").forEach(c => (c.onclick = () => reconnectExtra(extras.find(x => String(x.id) === c.dataset.ext))));
@@ -488,14 +492,14 @@
 
   $("copyBtn").onclick = () => {
     const v = visible(); if (!v) return;
-    if (putClipboard(C.toTsv(v.headers, v.rows), C.toHtml(v.headers, v.rows))) toast(`Copied ${fmtNum(v.rows.length)} rows × ${v.headers.length} columns — paste into Excel, Outlook or Teams`);
-    else toast("Copy failed — your browser blocked the clipboard", 4000);
+    if (putClipboard(C.toTsv(v.headers, v.rows), C.toHtml(v.headers, v.rows))) toast(t("Copied {rows} rows × {cols} columns — paste into Excel, Outlook or Teams", { rows: fmtNum(v.rows.length), cols: v.headers.length }));
+    else toast(t("Copy failed — your browser blocked the clipboard"), 4000);
   };
   $("copyMore").onclick = e => { e.stopPropagation(); $("copyMenu").classList.toggle("open"); };
   $("copyMenu").onclick = e => {
     const act = e.target.dataset.act; $("copyMenu").classList.remove("open");
-    if (act === "md") { const v = visible(); if (v && putClipboard(C.toMarkdown(v.headers, v.rows))) toast(`Copied as Markdown: ${v.rows.length} rows`); }
-    if (act === "missing" && result) { const nf = result.stats.notFound; putClipboard(nf.join("\r\n") + (nf.length ? "\r\n" : "")); toast(`Copied ${nf.length} not-found keys`); }
+    if (act === "md") { const v = visible(); if (v && putClipboard(C.toMarkdown(v.headers, v.rows))) toast(t("Copied as Markdown: {n} rows", { n: v.rows.length })); }
+    if (act === "missing" && result) { const nf = result.stats.notFound; putClipboard(nf.join("\r\n") + (nf.length ? "\r\n" : "")); toast(t("Copied {n} not-found keys", { n: nf.length })); }
   };
   addEventListener("click", () => { $("copyMenu").classList.remove("open"); $("recentMenu").classList.remove("open"); });
 
@@ -506,8 +510,8 @@
     const name = `${C.fileKey(file.name)}_lookup_${String(d.getDate()).padStart(2, "0")}-${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getMonth()]}-${d.getFullYear()}.xlsx`;
     try {
       await writeXlsxFile(data, { columns, sheet: "Lookup", stickyRowsCount: 1, stickyColumnsCount: 1, fontFamily: "Calibri", fontSize: 11 }).toFile(name);
-      toast(`Saved ${name} to your Downloads`);
-    } catch (e) { toast(`Export failed: ${e.message || e}`, 5000); }
+      toast(t("Saved {name} to your Downloads", { name }));
+    } catch (e) { toast(t("Export failed: {err}", { err: e.message || e }), 5000); }
   };
 
   // Ctrl+O, Ctrl+Shift+C
@@ -587,7 +591,7 @@
         used.add(header);
         defs.push({
           colId: `x:${x.id}:${name}`, field, headerName: header, __flag: flagField,
-          headerTooltip: `${name} — from ${x.name}`,
+          headerTooltip: t("{col} — from {name}", { col: name, name: x.name }),
           headerClass: "src-h",
           headerStyle: { "--sc": `var(--s${x.color})` },
           headerComponentParams: { template: headerTemplate(x.tag) },
@@ -596,7 +600,7 @@
             "cell-nomatch": p => j === 0 && p.data && p.data[flagField] === "none",
             "cell-several": p => p.data && p.data[flagField] === "multi",
           },
-          tooltipValueGetter: p => (p.data && p.data[flagField] === "multi" ? (x.mode === "join" ? "Several rows: values joined" : "Several rows in this table: the first one is used") : null),
+          tooltipValueGetter: p => (p.data && p.data[flagField] === "multi" ? (x.mode === "join" ? t("Several rows: values joined") : t("Several rows in this table: the first one is used")) : null),
         });
       });
     }
@@ -631,18 +635,18 @@
       g.className = "src" + (x.pending ? " pending" : "");
       g.style.setProperty("--sc", `var(--s${x.color})`);
       g.innerHTML = `<div class="src-head"><span class="dot" style="background:var(--sc)"></span><b></b><span class="sp"></span>
-        <button class="more" title="Change table, Newest, matching, remove">⋯</button>
+        <button class="more" title="${esc(t("Change table, Newest, matching, remove"))}">⋯</button>
         <div class="menu" data-ext="${x.id}">
-          <button data-act="edit">Change table or matching…</button>
-          <button data-act="newest">Newest snapshot</button>
-          <button data-act="remove">Remove these columns</button>
+          <button data-act="edit">${esc(t("Change table or matching…"))}</button>
+          <button data-act="newest">${esc(t("Newest snapshot"))}</button>
+          <button data-act="remove">${esc(t("Remove these columns"))}</button>
         </div></div>
         <div class="src-sub"></div><ul class="collist" data-ext="${x.id}"></ul>`;
       g.querySelector("b").textContent = x.name;
       g.querySelector("b").title = x.name;
       const sub = g.querySelector(".src-sub");
       const bad = !x.pending && (!fromValid(x.from) || (x.table && !x.table.headers.includes(x.to)));
-      sub.innerHTML = `match <code></code> = <code></code>${x.mode === "join" ? " · values joined" : ""}${bad ? ' <span class="warn">· column missing</span>' : ""}`;
+      sub.innerHTML = `${esc(t("match"))} <code></code> = <code></code>${x.mode === "join" ? esc(t(" · values joined")) : ""}${bad ? ` <span class="warn">${esc(t("· column missing"))}</span>` : ""}`;
       sub.querySelectorAll("code")[0].textContent = fromLabel(x.from);
       sub.querySelectorAll("code")[1].textContent = x.to;
       const ul = g.querySelector("ul");
@@ -650,8 +654,8 @@
         x.checked.forEach(n => ul.appendChild(makeLi(n, true, false)));
         ul.querySelectorAll("input").forEach(i => (i.disabled = true));
         const b = document.createElement("button");
-        b.className = "btn outline reconnect"; b.textContent = "Load it again";
-        b.title = "The browser needs a click to read the file again";
+        b.className = "btn outline reconnect"; b.textContent = t("Load it again");
+        b.title = t("The browser needs a click to read the file again");
         b.onclick = () => reconnectExtra(x);
         g.appendChild(b);
       } else {
@@ -682,7 +686,7 @@
     // later tables matching on this one's columns lose their match column
     extras = extras.filter(e => e !== x);
     saveExtras(); rebuild();
-    toast(`Removed the columns from ${x.name}`);
+    toast(t("Removed the columns from {name}", { name: x.name }));
   }
 
   async function loadExtraFile(x, f, handle) {
@@ -700,11 +704,11 @@
     try {
       const best = await findNewest(x.name, true);
       if (!best) return;
-      if (best.f.name === x.name && best.f.lastModified === x.lastModified) return toast(`Already the newest: ${best.f.name}`);
+      if (best.f.name === x.name && best.f.lastModified === x.lastModified) return toast(t("Already the newest: {name}", { name: best.f.name }));
       await loadExtraFile(x, best.f, best.h);
       x.known = x.known || [];
       saveExtras(best.h ? x : null); rebuild();
-      toast(`Using the newest: ${best.f.name}`);
+      toast(t("Using the newest: {name}", { name: best.f.name }));
     } catch (e) { if (e.name !== "AbortError") toast(String(e.message || e), 4000); }
   }
 
@@ -720,8 +724,8 @@
       else if (h) await loadExtraFile(x, await h.getFile(), h);
       else return openDialog(x);   // no handle (dropped file / other browser): choose it again
       saveExtras(h ? x : null); rebuild();
-      toast(`Loaded ${x.name}`);
-    } catch (e) { toast(`Can't load ${x.name}: ${e.message || e}`, 4000); openDialog(x); }
+      toast(t("Loaded {name}", { name: x.name }));
+    } catch (e) { toast(t("Can't load {name}: {err}", { name: x.name, err: e.message || e }), 4000); openDialog(x); }
   }
 
   function serial(x) {
@@ -771,16 +775,16 @@
   $("addSrc").onclick = () => openDialog(null);
 
   function openDialog(x) {
-    if (!file || !table.headers.length) return toast("Open the main file first");
+    if (!file || !table.headers.length) return toast(t("Open the main file first"));
     dlg = { x, name: null };
-    $("xTitle").textContent = x ? `Columns from ${x.name}` : "Add columns from another table";
-    $("xOk").textContent = x ? "Save" : "Add columns";
+    $("xTitle").textContent = x ? t("Columns from {name}", { name: x.name }) : t("Add columns from another table");
+    $("xOk").textContent = x ? t("Save") : t("Add columns");
     $("xDialog").classList.remove("hidden");
     if (x && !x.pending && x.table) {
       Object.assign(dlg, { name: x.name, handle: x.handle, sheets: x.sheets, sheet: x.sheet, raw: x.raw, hdr: x.hdr, lastModified: x.lastModified });
       dialogTable(x.from, x.to, x.mode, x.checked);
     } else {
-      $("xFileName").innerHTML = `<span class="nm muted">${x ? "Choose " + esc(x.name) + " (or a newer snapshot) again" : "No table chosen — open or drop an Excel / CSV file"}</span>`;
+      $("xFileName").innerHTML = `<span class="nm muted">${esc(x ? t("Choose {name} (or a newer snapshot) again", { name: x.name }) : t("No table chosen — open or drop an Excel / CSV file"))}</span>`;
       ["xStep2", "xStep3"].forEach(id => $(id).classList.add("off"));
       $("xSheetRow").classList.add("hidden");
       $("xNewest").disabled = !x;
@@ -804,7 +808,7 @@
       if (handle) rememberRecent(handle);
       const x = dlg.x;
       dialogTable(x ? x.from : null, x ? x.to : null, x ? x.mode : "first", x ? x.checked : []);
-    } catch (e) { toast(`Can't read ${f.name}: ${e.message || e}`, 5000); }
+    } catch (e) { toast(t("Can't read {name}: {err}", { name: f.name, err: e.message || e }), 5000); }
   }
 
   /** Fill steps 2 and 3 from the dialog's table; keeps the given choices where they fit. */
@@ -814,7 +818,7 @@
     const sz = dlg.raw.length;
     $("xFileName").innerHTML = `<span class="nm"></span><span class="meta"></span>`;
     $("xFileName").querySelector(".nm").textContent = dlg.name;
-    $("xFileName").querySelector(".meta").textContent = `· ${fmtNum(t.rows.length)} rows`;
+    $("xFileName").querySelector(".meta").textContent = tr("· {n} rows", { n: fmtNum(t.rows.length) });
     $("xSheetRow").classList.remove("hidden");
     $("xSheet").innerHTML = ""; dlg.sheets.forEach(s => $("xSheet").add(new Option(s.sheet, s.sheet)));
     $("xSheet").value = dlg.sheet; $("xSheet").disabled = dlg.sheets.length < 2;
@@ -825,7 +829,7 @@
     const fromSel = $("xFrom"); fromSel.innerHTML = "";
     const before = dlg.x ? extras.slice(0, extras.indexOf(dlg.x)) : extras;
     const options = [];
-    const og1 = document.createElement("optgroup"); og1.label = `Main · ${file.name}`;
+    const og1 = document.createElement("optgroup"); og1.label = tr("Main · {name}", { name: file.name });
     for (const h of table.headers) { const v = JSON.stringify({ src: "main", col: h }); og1.appendChild(new Option(h, v)); options.push(v); }
     fromSel.appendChild(og1);
     for (const e of before) {
@@ -863,7 +867,7 @@
   function dialogCount() {
     const n = $("xCols").querySelectorAll("input:checked").length;
     $("xOk").disabled = !dlg || !dlg.table || (!n && !dlg.x);
-    if (!dlg.x) $("xOk").textContent = n ? `Add ${n} column${n > 1 ? "s" : ""}` : "Add columns";
+    if (!dlg.x) $("xOk").textContent = n ? (n > 1 ? t("Add {n} columns", { n }) : t("Add 1 column")) : t("Add columns");
   }
   function dialogPreview() {
     if (!dlg || !dlg.table || !result) return;
@@ -875,8 +879,8 @@
     const keysSeen = new Set();
     values.forEach((v, i) => { const k = C.normKey(v); if (!k || keysSeen.has(k)) return; keysSeen.add(k); asked++; if (hits[i].length) matched++; if (hits[i].length > 1) multi++; });
     $("xPreview").innerHTML = asked
-      ? `Preview: <b>${matched} of ${asked}</b> values found${asked - matched ? ` · ${asked - matched} not found` : ""}${multi ? ` · ${multi} with several rows` : ""}`
-      : "Preview: paste keys first to see how many match";
+      ? `${t("Preview: <b>{m} of {a}</b> values found", { m: matched, a: asked })}${asked - matched ? esc(t(" · {n} not found", { n: asked - matched })) : ""}${multi ? esc(t(" · {n} with several rows", { n: multi })) : ""}`
+      : esc(t("Preview: paste keys first to see how many match"));
   }
   $("xFrom").onchange = dialogPreview;
   $("xTo").onchange = () => { dialogColumns([]); dialogPreview(); };
@@ -900,10 +904,10 @@
     const m = $("xRecentMenu");
     if (m.classList.contains("open")) return m.classList.remove("open");
     const list = (await idb.get("recent")) || [];
-    m.innerHTML = list.length ? "" : `<div class="muted" style="padding:8px 10px">No recent files yet</div>`;
+    m.innerHTML = list.length ? "" : `<div class="muted" style="padding:8px 10px">${t("No recent files yet")}</div>`;
     for (const h of list) {
       const b = document.createElement("button"); b.textContent = h.name;
-      b.onclick = async () => { m.classList.remove("open"); try { if (await withPermission(h)) await dialogFile(await h.getFile(), h); } catch (x) { toast(`Can't open ${h.name}`); } };
+      b.onclick = async () => { m.classList.remove("open"); try { if (await withPermission(h)) await dialogFile(await h.getFile(), h); } catch (x) { toast(t("Can't open {name}", { name: h.name })); } };
       m.appendChild(b);
     }
     m.classList.add("open");
@@ -941,7 +945,7 @@
     extrasFor = extraKey();
     await saveExtras(x);
     rebuild();
-    toast(`${checked.length} column${checked.length === 1 ? "" : "s"} from ${x.name}`);
+    toast(checked.length === 1 ? t("1 column from {name}", { name: x.name }) : t("{n} columns from {name}", { n: checked.length, name: x.name }));
   };
 
   window.ExApp = { openFile, get grid() { return grid; }, get result() { return result; }, visible, state: () => state, get extras() { return extras; } };
